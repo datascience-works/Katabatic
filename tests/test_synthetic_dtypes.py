@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from katabatic.evaluate.consistency.evaluation import ConsistencyEvaluation
+
 BENCHMARKS = Path(__file__).resolve().parents[1] / "benchmarks"
 sys.path.insert(0, str(BENCHMARKS))
 
 from runner import align_numeric_dtypes, save_synthetic  # noqa: E402
-
-from katabatic.evaluate.consistency.evaluation import ConsistencyEvaluation  # noqa: E402
 
 
 def _train():
