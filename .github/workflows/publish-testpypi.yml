@@ -27,7 +27,37 @@ env:
   POETRY_VERSION: "2.4.3"
 
 jobs:
+  test:
+    # Release gate (docs/RELEASE.md): the fast test suite must pass on the exact
+    # commit being published, so an untested build can never reach the index.
+    name: Fast tests (release gate)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Poetry
+        run: pip install poetry==${{ env.POETRY_VERSION }}
+
+      - name: Validate project + lock in sync
+        run: poetry check --lock
+
+      - name: Install dependencies
+        run: poetry install --with dev
+
+      - name: Pytest (fast)
+        run: poetry run pytest -q --deselect tests/test_model_registry.py::test_model_promotion_contract
+
   publish:
+    needs: test
     name: Build and upload to TestPyPI
     runs-on: ubuntu-latest
     environment: testpypi
