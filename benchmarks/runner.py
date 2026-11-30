@@ -321,17 +321,29 @@ def preprocess_and_split(config: RunConfig):
     )
 
 
+def _is_integer_valued(series: pd.Series) -> bool:
+    """True when every non-missing value of a numeric column is a whole number."""
+    values = series.dropna()
+    if values.empty or not pd.api.types.is_numeric_dtype(values):
+        return False
+    return bool((values % 1 == 0).all())
+
+
 def align_numeric_dtypes(
     synthetic_df: pd.DataFrame,
     train_df: pd.DataFrame,
     categorical_cols: list = None,
 ) -> pd.DataFrame:
-    """Convert columns that are numeric in the training data back to numbers.
+    """Make numeric columns look like the training data's numeric columns.
 
-    Some generators return numeric columns as strings (for example decoded
-    category bins). Downstream evaluators compare those columns with numeric
-    bounds, so a text column would make a whole dimension fail. Values that
-    cannot be converted become NaN and are reported.
+    1. Columns that are numeric in the training data but came back as text
+       (for example decoded category bins) are converted back to numbers.
+       Values that cannot be converted become NaN and are reported.
+    2. Columns whose training values are all whole numbers (ages, counts,
+       sensor codes) are rounded to whole numbers and kept inside the
+       training range. Continuous generators write decimals there, which
+       makes every row trivially distinguishable from real data and breaks
+       integer and range constraints. The same rule is applied to every model.
     """
     categorical = set(categorical_cols or [])
     aligned = synthetic_df.copy()
@@ -340,13 +352,17 @@ def align_numeric_dtypes(
             continue
         if not pd.api.types.is_numeric_dtype(train_df[col]):
             continue
-        if pd.api.types.is_numeric_dtype(aligned[col]):
-            continue
-        converted = pd.to_numeric(aligned[col], errors="coerce")
-        lost = int(converted.isna().sum() - aligned[col].isna().sum())
-        if lost:
-            print(f"WARNING: {lost} non-numeric values in '{col}' became NaN")
-        aligned[col] = converted
+        if not pd.api.types.is_numeric_dtype(aligned[col]):
+            converted = pd.to_numeric(aligned[col], errors="coerce")
+            lost = int(converted.isna().sum() - aligned[col].isna().sum())
+            if lost:
+                print(f"WARNING: {lost} non-numeric values in '{col}' became NaN")
+            aligned[col] = converted
+        if _is_integer_valued(train_df[col]):
+            low, high = train_df[col].min(), train_df[col].max()
+            aligned[col] = aligned[col].round().clip(low, high)
+            if not aligned[col].isna().any():
+                aligned[col] = aligned[col].astype(train_df[col].dtype)
     return aligned
 
 

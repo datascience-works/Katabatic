@@ -42,11 +42,10 @@ def test_unparseable_values_become_nan_and_are_reported(capsys):
     assert "1 non-numeric values in 'age'" in capsys.readouterr().out
 
 
-def test_numeric_columns_pass_through_unchanged():
-    synthetic = pd.DataFrame(
-        {"age": [21.5, 30.0], "colour": ["r", "g"], "label": ["a", "b"]}
-    )
-    out = align_numeric_dtypes(synthetic, _train(), categorical_cols=["colour"])
+def test_continuous_columns_pass_through_unchanged():
+    train = pd.DataFrame({"x": [0.5, 1.5, 2.5], "colour": ["r", "g", "b"]})
+    synthetic = pd.DataFrame({"x": [0.25, 9.75], "colour": ["r", "g"]})
+    out = align_numeric_dtypes(synthetic, train, categorical_cols=["colour"])
     pd.testing.assert_frame_equal(out, synthetic)
 
 
@@ -70,3 +69,29 @@ def test_consistency_constraint_check_survives_text_column():
     violations = ev._compute_constraint_violations()
     # 999 is out of range and "x" is not a number: half the rows violate.
     assert violations["overall_violation_rate"] == 0.5
+
+
+def test_integer_columns_are_rounded_and_kept_in_range():
+    train = pd.DataFrame({"count": [0, 3, 7, 10], "x": [0.5, 1.5, 2.5, 3.5]})
+    synthetic = pd.DataFrame(
+        {"count": [-2.4, 3.6, 9.2, 14.8], "x": [0.1, 0.7, 2.2, 9.9]}
+    )
+    out = align_numeric_dtypes(synthetic, train)
+    assert out["count"].tolist() == [0, 4, 9, 10]
+    assert out["count"].dtype == train["count"].dtype
+    assert out["x"].tolist() == [0.1, 0.7, 2.2, 9.9]  # continuous column untouched
+
+
+def test_integer_rounding_skips_declared_categoricals():
+    train = pd.DataFrame({"code": [1, 2, 3, 4]})
+    synthetic = pd.DataFrame({"code": [1.4, 2.6, 3.0, 4.0]})
+    out = align_numeric_dtypes(synthetic, train, categorical_cols=["code"])
+    assert out["code"].tolist() == [1.4, 2.6, 3.0, 4.0]
+
+
+def test_integer_rounding_keeps_missing_values():
+    train = pd.DataFrame({"n": [1, 2, 3]})
+    synthetic = pd.DataFrame({"n": [1.2, None, 2.8]})
+    out = align_numeric_dtypes(synthetic, train)
+    assert out["n"].isna().tolist() == [False, True, False]
+    assert out["n"].dropna().tolist() == [1, 3]
