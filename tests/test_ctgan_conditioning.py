@@ -100,3 +100,31 @@ def test_label_depends_on_features_after_sampling():
     assert gap(df) > 0.4
     # The old model produced a gap near zero here.
     assert gap(synthetic) > 0.5 * gap(df)
+
+
+def test_min_total_steps_sets_a_floor_on_generator_updates(monkeypatch):
+    calls = []
+    original = CTGANModel._forward_generator
+
+    def counting(self, torch, z, cond):
+        calls.append(1)
+        return original(self, torch, z, cond)
+
+    monkeypatch.setattr(CTGANModel, "_forward_generator", counting)
+    df = _frame(n=300)
+
+    def updates(**kwargs):
+        calls.clear()
+        CTGANModel(
+            epochs=2,
+            batch_size=256,
+            n_critic=1,
+            generator_hidden=(8,),
+            discriminator_hidden=(8,),
+            seed=0,
+            **kwargs,
+        ).fit(df, categorical_cols=["status", "region"], continuous_cols=["age"])
+        return len(calls)
+
+    assert updates() == 2  # one step per epoch, as before
+    assert updates(min_total_steps=40) == 40

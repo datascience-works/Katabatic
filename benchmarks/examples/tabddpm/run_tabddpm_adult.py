@@ -9,6 +9,7 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
+from protocol import TABDDPM_STEPS  # noqa: E402
 from runner import (  # noqa: E402
     RunConfig,
     evaluate,
@@ -76,7 +77,7 @@ def main():
         train_df[target_col].astype(str),
         cat_cols=config.categorical_cols,
         config=dict(
-            steps=2000,
+            steps=TABDDPM_STEPS,
             num_timesteps=1000,
             batch_size=256,
             d_layers=(256, 256, 256),

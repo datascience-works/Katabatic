@@ -16,6 +16,11 @@ from sklearn.tree import DecisionTreeClassifier
 
 from katabatic.evaluate.base_evaluation import Evaluation
 
+# Metrics where the real model beats the majority baseline by less than this carry
+# no usable signal (for example a linear model on a non-linear target).
+MIN_HEADROOM = 0.02
+DEGENERATE_METHOD = "degenerate_synthetic_label"
+
 
 def _make_classifiers():
     """Return a fresh dict of classifier pipelines."""
@@ -72,11 +77,17 @@ class UtilityEvaluation(Evaluation):
     Macro-F1 and recall use the same classes across both protocols and all
     folds; undefined class scores are zero.
 
-    The utility score is 1 - average(TRTR - TSTR delta) across accuracy,
-    weighted F1, macro-F1 and available AUC, clipped to [0, 1]. Per-class
-    recall deltas are diagnostic and do not change the score's weighting.
-    A score of 1.0 means synthetic data matches or exceeds real performance
-    on average.
+    The utility score measures how much of the real model's advantage over a
+    majority-class guesser the synthetic data keeps. For each classifier and
+    each of accuracy, weighted F1, macro-F1 and (binary) AUC the gap
+    (TRTR - TSTR) is divided by the headroom (TRTR - majority baseline) and
+    clipped to [0, 1]; the score is 1 - the average. A synthetic set that only
+    teaches a classifier to predict the majority class therefore scores 0 on
+    that metric, where a raw delta would still give it about 0.8. Metrics
+    where the real model barely beats the baseline (headroom below
+    ``MIN_HEADROOM``) carry no signal and are skipped. 1.0 means synthetic
+    data matches or exceeds real performance. The earlier raw-delta score is
+    kept as ``utility_score_raw``. Per-class recall is diagnostic only.
 
     Parameters
     ----------
@@ -145,6 +156,9 @@ class UtilityEvaluation(Evaluation):
         else:
             self._class_names = le.inverse_transform(self._labels).tolist()
 
+        if self._synthetic_labels_unusable(y_synth):
+            return self._degenerate_result(y_synth, y_test)
+
         if self.test_data is not None:
             X_test = self._encode(self.test_data.drop(columns=[self.target_col])).values
         else:
@@ -167,15 +181,61 @@ class UtilityEvaluation(Evaluation):
             )
 
         delta = self._compute_delta(tstr_results, trtr_results)
-        utility_score = self._compute_score(delta)
+        raw_score = self._compute_score(delta)
+        baselines = self._majority_baselines(y_test, len(self._labels))
+        normalised = self._compute_normalised_score(
+            tstr_results, trtr_results, baselines
+        )
+        utility_score = raw_score if normalised is None else normalised
 
         results = {
             "tstr": tstr_results,
             "trtr": trtr_results,
             "delta": delta,
+            "majority_baselines": {k: round(v, 4) for k, v in baselines.items()},
+            "utility_score_raw": round(raw_score, 4),
+            "utility_method": "raw_delta"
+            if normalised is None
+            else "baseline_normalised",
             "utility_score": round(utility_score, 4),
         }
 
+        self._print_summary(results)
+        return results
+
+    def _synthetic_labels_unusable(self, y_synth) -> bool:
+        """True when fewer than two synthetic classes have enough rows to train on.
+
+        Cross-validation needs at least ``n_folds`` rows per class, so a
+        generator that collapses to one label (or emits a single stray row of
+        another) cannot support a classifier.
+        """
+        counts = pd.Series(y_synth).value_counts()
+        return int((counts >= self.n_folds).sum()) < 2
+
+    def _degenerate_result(self, y_synth, y_test) -> dict:
+        """Utility result for synthetic data that cannot train a classifier.
+
+        Such a generator keeps none of the class information, so utility is 0
+        and the report says why, instead of dropping the dimension and letting
+        the composite be re-weighted over the others.
+        """
+        baselines = self._majority_baselines(y_test, len(self._labels))
+        counts = pd.Series(y_synth).value_counts()
+        results = {
+            "tstr": {},
+            "trtr": {},
+            "delta": {},
+            "majority_baselines": {k: round(v, 4) for k, v in baselines.items()},
+            "synthetic_class_counts": {str(k): int(v) for k, v in counts.items()},
+            "utility_score_raw": 0.0,
+            "utility_method": DEGENERATE_METHOD,
+            "utility_score": 0.0,
+        }
+        print(
+            "\nWARNING: synthetic labels cannot train a classifier "
+            f"(class counts {results['synthetic_class_counts']}); utility = 0."
+        )
         self._print_summary(results)
         return results
 
@@ -302,6 +362,37 @@ class UtilityEvaluation(Evaluation):
                     delta[clf_name][metric] = round(gap, 4)
         return delta
 
+    @staticmethod
+    def _majority_baselines(y, n_labels):
+        """Metric values of a classifier that always predicts the majority class."""
+        _, counts = np.unique(y, return_counts=True)
+        p = float(counts.max() / counts.sum())
+        majority_f1 = 2 * p / (1 + p)
+        return {
+            "accuracy": p,
+            "f1": p * majority_f1,
+            "macro_f1": majority_f1 / max(int(n_labels), 1),
+            "auc": 0.5,
+        }
+
+    @staticmethod
+    def _compute_normalised_score(tstr_results, trtr_results, baselines):
+        """1 - mean share of the real model's headroom lost; None if no signal."""
+        gaps = []
+        for clf_name, real in trtr_results.items():
+            synth = tstr_results.get(clf_name, {})
+            for metric, baseline in baselines.items():
+                if metric not in real or metric not in synth:
+                    continue
+                headroom = real[metric]["mean"] - baseline
+                if headroom < MIN_HEADROOM:
+                    continue
+                gap = (real[metric]["mean"] - synth[metric]["mean"]) / headroom
+                gaps.append(min(1.0, max(0.0, gap)))
+        if not gaps:
+            return None
+        return float(1.0 - np.mean(gaps))
+
     def _compute_score(self, delta):
         score_metrics = {"accuracy", "f1", "macro_f1", "auc"}
         all_deltas = [
@@ -318,6 +409,10 @@ class UtilityEvaluation(Evaluation):
     def _print_summary(self, results):
         print("\n=== Utility Evaluation ===")
         print(f"Overall utility score: {results['utility_score']:.4f}")
+        print(
+            f"  ({results['utility_method']}; raw delta score "
+            f"{results['utility_score_raw']:.4f})"
+        )
         print(
             f"\n{'Classifier':<12} {'Metric':<24} {'TSTR mean':<12} {'TRTR mean':<12} {'Delta':<8}"
         )

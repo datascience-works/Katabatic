@@ -61,6 +61,7 @@ class CTGANModel(BaseModel):
         use_gradient_penalty: bool = True,
         clip_value: float = 0.01,
         n_critic: int = 5,
+        min_total_steps: int = 0,
         gumbel_tau: float = 0.2,
         seed: int = 42,
         device: str | None = None,
@@ -79,6 +80,7 @@ class CTGANModel(BaseModel):
             "use_gradient_penalty": use_gradient_penalty,
             "clip_value": clip_value,
             "n_critic": n_critic,
+            "min_total_steps": min_total_steps,
             "gumbel_tau": gumbel_tau,
             "seed": seed,
             "device": device,
@@ -306,6 +308,12 @@ class CTGANModel(BaseModel):
                 rng = np.random.default_rng(self.cfg["seed"])
                 batch_size = int(self.cfg["batch_size"])
                 steps_per_epoch = max(1, len(df) // batch_size)
+                # Small tables give few steps per epoch. A floor on the total number
+                # of generator updates keeps them from being left undertrained.
+                floor = int(self.cfg.get("min_total_steps", 0))
+                if floor > 0:
+                    epochs = max(1, int(self.cfg["epochs"]))
+                    steps_per_epoch = max(steps_per_epoch, -(-floor // epochs))
 
                 G = self.generator
                 D = self.discriminator

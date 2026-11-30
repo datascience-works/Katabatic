@@ -344,3 +344,132 @@ def test_unicode_recall_labels_survive_limited_console_and_json(monkeypatch, tmp
     assert set(
         saved["full_results"]["utility"]["tstr"]["Dummy"]["per_class_recall"]
     ) == {"多数", "少数"}
+
+
+def _metric(mean):
+    return {"mean": mean, "std": 0.0}
+
+
+def test_majority_baselines_match_a_majority_predictor():
+    from sklearn.dummy import DummyClassifier
+    from sklearn.metrics import accuracy_score, f1_score
+
+    y = np.array([0] * 76 + [1] * 24)
+    pred = (
+        DummyClassifier(strategy="most_frequent")
+        .fit([[0]] * 100, y)
+        .predict([[0]] * 100)
+    )
+    baselines = UtilityEvaluation._majority_baselines(y, n_labels=2)
+
+    assert baselines["accuracy"] == pytest.approx(accuracy_score(y, pred))
+    assert baselines["f1"] == pytest.approx(f1_score(y, pred, average="weighted"))
+    assert baselines["macro_f1"] == pytest.approx(
+        f1_score(y, pred, average="macro", zero_division=0)
+    )
+    assert baselines["auc"] == 0.5
+
+
+def test_normalised_score_gives_a_majority_guesser_zero_not_point_eight():
+    # Adult-like numbers: the real model beats the baseline clearly, while a
+    # model trained on synthetic data only predicts the majority class.
+    baselines = UtilityEvaluation._majority_baselines(
+        np.array([0] * 76 + [1] * 24), n_labels=2
+    )
+    real = {
+        "accuracy": _metric(0.83),
+        "f1": _metric(0.81),
+        "macro_f1": _metric(0.73),
+        "auc": _metric(0.86),
+    }
+    majority_only = {
+        "accuracy": _metric(baselines["accuracy"]),
+        "f1": _metric(baselines["f1"]),
+        "macro_f1": _metric(baselines["macro_f1"]),
+        "auc": _metric(0.5),
+    }
+    score = UtilityEvaluation._compute_normalised_score(
+        {"LR": majority_only}, {"LR": real}, baselines
+    )
+    raw_delta = np.mean(
+        [
+            0.83 - baselines["accuracy"],
+            0.81 - baselines["f1"],
+            0.73 - baselines["macro_f1"],
+            0.86 - 0.5,
+        ]
+    )
+    assert score == pytest.approx(0.0, abs=1e-9)
+    assert 1 - raw_delta > 0.7  # what the old score reported for the same case
+
+
+def test_normalised_score_is_one_when_synthetic_matches_real():
+    baselines = UtilityEvaluation._majority_baselines(
+        np.array([0] * 50 + [1] * 50), n_labels=2
+    )
+    real = {"accuracy": _metric(0.9), "macro_f1": _metric(0.88), "auc": _metric(0.95)}
+    assert UtilityEvaluation._compute_normalised_score(
+        {"RF": real}, {"RF": real}, baselines
+    ) == pytest.approx(1.0)
+
+
+def test_normalised_score_skips_metrics_without_headroom_and_clips_negatives():
+    baselines = {"accuracy": 0.7, "f1": 0.6, "macro_f1": 0.4, "auc": 0.5}
+    real = {
+        "accuracy": _metric(0.705),
+        "macro_f1": _metric(0.8),
+    }  # accuracy: no headroom
+    better_than_real = {"accuracy": _metric(0.2), "macro_f1": _metric(0.95)}
+    score = UtilityEvaluation._compute_normalised_score(
+        {"LR": better_than_real}, {"LR": real}, baselines
+    )
+    assert score == pytest.approx(1.0)  # accuracy skipped; macro-F1 gap clipped at 0
+    assert (
+        UtilityEvaluation._compute_normalised_score(
+            {"LR": real}, {"LR": {"accuracy": _metric(0.71)}}, baselines
+        )
+        is None
+    )
+
+
+def test_evaluate_reports_method_baselines_and_raw_score():
+    real = _binary_frame(seed=21)
+    synth = _binary_frame(seed=22)
+    results = UtilityEvaluation(real, synth, target_col="label").evaluate()
+    assert results["utility_method"] in {"baseline_normalised", "raw_delta"}
+    assert 0.0 <= results["utility_score"] <= 1.0
+    assert 0.0 <= results["utility_score_raw"] <= 1.0
+    assert set(results["majority_baselines"]) == {"accuracy", "f1", "macro_f1", "auc"}
+
+
+def _collapsed(real, keep_one_row_of_other_class=False):
+    synth = real.copy()
+    synth["label"] = 1
+    if keep_one_row_of_other_class:
+        synth.loc[synth.index[0], "label"] = 0
+    return synth
+
+
+def test_single_class_synthetic_labels_score_zero_instead_of_failing():
+    real = _binary_frame(seed=31)
+    synth = _collapsed(_binary_frame(seed=32))
+    results = UtilityEvaluation(real, synth, target_col="label").evaluate()
+    assert results["utility_score"] == 0.0
+    assert results["utility_method"] == "degenerate_synthetic_label"
+    assert results["synthetic_class_counts"] == {"1": len(synth)}
+    assert results["tstr"] == {}
+
+
+def test_a_single_stray_row_of_the_other_class_is_still_degenerate():
+    real = _binary_frame(seed=33)
+    synth = _collapsed(_binary_frame(seed=34), keep_one_row_of_other_class=True)
+    results = UtilityEvaluation(real, synth, target_col="label").evaluate()
+    assert results["utility_score"] == 0.0
+    assert results["utility_method"] == "degenerate_synthetic_label"
+
+
+def test_normal_synthetic_labels_are_not_flagged_degenerate():
+    real = _binary_frame(seed=35)
+    synth = _binary_frame(seed=36)
+    results = UtilityEvaluation(real, synth, target_col="label").evaluate()
+    assert results["utility_method"] != "degenerate_synthetic_label"

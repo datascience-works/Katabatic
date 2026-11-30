@@ -31,6 +31,16 @@ EPOCHS_BY_SIZE = {
     "large": 150,
 }
 
+# Models trained in epochs see very few updates on small tables (car gets 200
+# CTGAN steps at 100 epochs and batch size 512, adult 7,500). Steps-based floor
+# applied on top of the epoch standard; CTGAN scripts pass it as min_total_steps.
+MIN_GENERATOR_STEPS = 6000
+
+# TabDDPM scripts trained for 2,000 steps (about 11 passes over shuttle) on a
+# 1,000-step diffusion; marginals of spiky integer columns came out blurred
+# (total-variation distance 0.3-0.6 per column). Same budget for every dataset.
+TABDDPM_STEPS = 10000
+
 # Budget policies
 STANDARD = "standard"  # epochs must equal epochs_for(dataset)
 SPECIFIC = "specific"  # model-specific budget, kept and documented
