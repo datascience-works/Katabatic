@@ -101,6 +101,32 @@ The evaluation measures the following six dimensions:
 
 The model successfully completed the evaluation pipeline on all five datasets.
 
+## T3 2026 Validation Results
+
+All five benchmark scripts used a stratified 80/20 train/test split with seed 42. Synthetic datasets contained the same number of rows as the training split. Stability used seeds 0–4.
+
+| Dataset | Fidelity | Utility | Diversity | Privacy | Consistency | Stability | Composite |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Car | 0.9860 | 0.7584 | 0.9989 | 0.4559 | 0.3701 | 0.9910 | 0.7668 |
+| Nursery | 0.9949 | 0.3863 | 0.9993 | 0.4660 | 0.5242 | 0.9940 | 0.6559 |
+| Magic | 0.9410 | 0.6965 | 0.8610 | 0.8694 | 0.4034 | 0.9950 | 0.7856 |
+| Adult | 0.9896 | 0.7929 | 0.9514 | 0.9701 | 0.5719 | 0.9740 | 0.8715 |
+| Shuttle | 0.9530 | 0.7420 | 0.9420 | 0.9892 | 0.2377 | 0.9900 | 0.8138 |
+
+| Dataset | NNDR | Exact duplicate rate | Near-duplicate rate | Runtime |
+|---|---:|---:|---:|---:|
+| Car | 0.1838 | 81.62% | 0.00% | 7.3 s |
+| Nursery | 0.1990 | 80.10% | 0.00% | 42.7 s |
+| Magic | 0.7853 | 12.95% | 4.75% | 947.1 s |
+| Adult | 0.9322 | 0.00% | 2.20% | 5829.8 s |
+| Shuttle | 0.9817 | 0.10% | 1.30% | 118.5 s |
+
+Histogram matched many column-level distributions well, but utility and consistency varied across datasets. The model samples columns independently, so it does not learn relationships between columns. The privacy results also varied by dataset: the evaluator found high exact-match rates for Car and Nursery. These results do not support describing Histogram as privacy-preserving.
+
+Nursery’s utility score should be interpreted cautiously: its rare `recommend` class triggered warnings that there were too few samples for five-fold cross-validation.
+
+The focused pytest run passed 5 tests, with 12 warnings from optional XGBoost support and sklearn convergence.
+
 ## Reference and Credit
 
 This Histogram implementation was adapted from the Histogram model contributed by **Rishi Goyal** to the Katabatic mentorship repository.
