@@ -22,7 +22,6 @@ from katabatic.experimental.models.medgan.utils import (
 )
 from katabatic.models.base_model import Model
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
