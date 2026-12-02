@@ -154,3 +154,18 @@ MODEL_SPECS = {
 def epochs_for(dataset_name: str) -> int:
     """Return the standard number of training epochs for a dataset."""
     return EPOCHS_BY_SIZE[DATASET_SIZE[dataset_name]]
+
+
+def epochs_for_steps(
+    dataset_name: str,
+    n_rows: int,
+    batch_size: int,
+    min_steps: int = MIN_GENERATOR_STEPS,
+) -> int:
+    """Standard epochs, raised on small tables until training has ``min_steps`` steps.
+
+    A small table gives few steps per epoch (car: 5 at batch size 256, so 500 steps
+    at 100 epochs). The result is never below ``epochs_for(dataset_name)``.
+    """
+    steps_per_epoch = max(1, n_rows // batch_size)
+    return max(epochs_for(dataset_name), -(-min_steps // steps_per_epoch))

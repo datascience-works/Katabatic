@@ -2,13 +2,20 @@
 
 Reads the TSTR/TRTR results already stored in every evaluation report and
 recomputes the utility score and the composite, without training anything.
-Reports are not modified. Use it to preview what the new utility formula does
-to results that were produced with the raw-delta score.
+Reports are not modified unless ``--apply`` is given. Use it to preview what
+the new utility formula does to results that were produced with the raw-delta
+score.
+
+With ``--apply`` the new utility score and composite are written back into the
+reports (for example GReaT, which is too slow to retrain). A copy of each
+original report is kept next to it as ``*.before_rescore.json`` and reports
+that already use the new score are left alone, so the command is safe to repeat.
 
 Usage (from the repository root):
 
     poetry run python benchmarks/rescore_utility.py
     poetry run python benchmarks/rescore_utility.py --csv out.csv
+    poetry run python benchmarks/rescore_utility.py --models great --apply
 """
 
 import argparse
@@ -67,14 +74,52 @@ def rescore_report(report: dict, counts) -> dict | None:
     }
 
 
-def collect(results_dir: Path, splits_dir: Path) -> pd.DataFrame:
+NEW_METHODS = ("baseline_normalised", DEGENERATE_METHOD)
+
+
+def apply_rescore(report: dict, scored: dict) -> dict | None:
+    """Copy of ``report`` carrying the new utility and composite.
+
+    Returns None when the report already uses the new score.
+    """
+    utility = report["full_results"]["utility"]
+    if utility.get("utility_method") in NEW_METHODS:
+        return None
+    updated = json.loads(json.dumps(report))
+    new_utility = updated["full_results"]["utility"]
+    new_utility.setdefault("utility_score_raw", new_utility.get("utility_score"))
+    new_utility["utility_score"] = round(scored["new_utility"], 4)
+    new_utility["utility_method"] = (
+        "baseline_normalised"  # rescored from stored TSTR/TRTR results
+    )
+    updated["dimension_scores"]["utility"] = scored["new_utility"]
+    updated["composite_score"] = scored["new_composite"]
+    return updated
+
+
+def collect(
+    results_dir: Path,
+    splits_dir: Path,
+    models: list | None = None,
+    apply: bool = False,
+) -> pd.DataFrame:
     rows = []
     for path in sorted(results_dir.glob("*/*/*_evaluation_report.json")):
         dataset, model = path.parts[-3], path.parts[-2]
+        if models and model not in models:
+            continue
         report = json.loads(path.read_text())
         scored = rescore_report(report, class_counts(splits_dir / dataset))
         if scored:
             rows.append({"dataset": dataset, "model": model, **scored})
+            if apply:
+                updated = apply_rescore(report, scored)
+                if updated is not None:
+                    backup = path.with_name(path.stem + ".before_rescore.json")
+                    if not backup.exists():
+                        backup.write_text(path.read_text())
+                    path.write_text(json.dumps(updated, indent=2))
+                    print(f"updated {path}")
     return pd.DataFrame(rows)
 
 
@@ -83,9 +128,17 @@ def main(argv=None) -> int:
     parser.add_argument("--results", default=str(ROOT / "benchmarks" / "results"))
     parser.add_argument("--splits", default=str(ROOT / "benchmarks" / "splits"))
     parser.add_argument("--csv", help="also write the per-run table to this file")
+    parser.add_argument("--models", nargs="+", help="only these models")
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the new utility and composite back into the reports",
+    )
     args = parser.parse_args(argv)
 
-    table = collect(Path(args.results), Path(args.splits))
+    table = collect(
+        Path(args.results), Path(args.splits), models=args.models, apply=args.apply
+    )
     if table.empty:
         print("No reports could be re-scored.")
         return 1

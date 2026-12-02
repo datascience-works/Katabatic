@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Benchmark protocol and tooling in `benchmarks/`: `protocol.py` and `protocol.md` (seeds and training budgets), `check_protocol.py` and `check_results.py` (compliance and suspicious-result checkers), `run_all.py` (runs every job with skip, 2-hour timeout and failure reasons), `coverage.py` (coverage matrix and leaderboard), runtime and hardware reporting in every script, `great_timing.py` and `great_sampling.py` for GReaT.
+- `benchmarks/rescore_utility.py` re-scores stored reports with the new utility score without retraining; `--models` limits it to some models and `--apply` writes the result back, keeping the original as `*.before_rescore.json`.
+- READMEs for the GReaT and CTGAN models, with T3 2026 benchmark results.
+
+### Changed
+- The utility score is now baseline-normalised: it measures how much of the real model's gain over a majority-class guesser the synthetic data keeps. Synthetic data with fewer than two usable classes scores 0 (`utility_method: "degenerate_synthetic_label"`). The earlier raw-delta score is kept as `utility_score_raw`. Utility and composite scores from earlier runs are lower and are not directly comparable.
+- Integer-valued columns in synthetic data are rounded and clipped to the training range for every model before evaluation.
+
+### Fixed
+- TabDDPM benchmark scripts trained for too few steps (2,000); they now use `TABDDPM_STEPS = 10000`.
+- CTGAN received too few generator steps on small tables; benchmark scripts now pass `min_total_steps=MIN_GENERATOR_STEPS` (6,000).
+- FairTabDiffusion was undertrained on car (about 500 steps); its car script now trains for at least `MIN_GENERATOR_STEPS` steps through `epochs_for_steps` (car utility 0.44 to 0.70).
+- GReaT on car trained for 2 epochs and did not learn the label; it now uses 10 (car utility 0.07 to 0.66).
+- ARF generated its label apart from the features; the label is now generated jointly.
+
 ## [1.1.0] - 2026-09-26
 
 ### Added

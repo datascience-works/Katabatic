@@ -316,9 +316,16 @@ TSTR and TRTR results include a mean and standard deviation across folds, plus
 TRTR minus TSTR deltas for every metric and class. Macro-F1 gives each class equal
 weight, making poor minority-class performance visible alongside weighted F1.
 
-The utility score is `1 - mean(TRTR - TSTR)` across classifiers and the available
-accuracy, weighted F1, macro-F1 and AUC metrics, clipped to `[0, 1]`. Per-class
-recall is diagnostic and does not affect this weighting. Macro-F1 and recall use
+The utility score measures how much of the real model's advantage over a
+majority-class guesser the synthetic data keeps. For each classifier and each
+available metric (accuracy, weighted F1, macro-F1 and AUC), the gap
+`TRTR - TSTR` is divided by the headroom `TRTR - majority baseline` and clipped to
+`[0, 1]`; the score is `1 - mean(gap)`. Metrics where the real model barely beats
+the baseline (headroom below 0.02) are skipped. Synthetic data that only teaches a
+classifier to predict the majority class therefore scores 0, and data with fewer
+than two usable classes scores 0 with `utility_method: "degenerate_synthetic_label"`.
+The earlier raw-delta score (`1 - mean(TRTR - TSTR)`) is kept as `utility_score_raw`.
+Per-class recall is diagnostic and does not affect the score. Macro-F1 and recall use
 one fixed set of labels from real, synthetic and held-out data across all folds;
 undefined class scores are zero. Full metric details are included in saved JSON
 reports:

@@ -5,7 +5,7 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-from protocol import SEED, epochs_for
+from protocol import SEED, epochs_for_steps
 from runner import RunConfig, evaluate, preprocess_and_split, save_synthetic
 
 from katabatic.models.fairtabdiffusion.models import FairTabDiffusion
@@ -27,9 +27,11 @@ print("=" * 60)
 # NOTE: Car has no natural sensitive attribute, so sensitive_col is left
 # unset -- the model falls back to unconditional (label-only) diffusion.
 # For the Adult dataset, set sensitive_col="sex" (or "race") instead.
+# Car is small (5 steps per epoch at batch size 256), so the standard 100 epochs
+# is only 500 steps. The protocol raises the epochs until there are enough steps.
 model = FairTabDiffusion(
     sensitive_col=None,
-    epochs=epochs_for("car"),
+    epochs=epochs_for_steps("car", len(train_df), 256),
     timesteps=100,
     batch_size=256,
     seed=SEED,

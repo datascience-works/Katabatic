@@ -94,3 +94,45 @@ def test_degenerate_reports_rescore_to_zero_utility():
     out = ru.rescore_report(report, [60, 40])
     assert out["new_utility"] == 0.0
     assert out["new_composite"] == (25 * 0.8) / 60
+
+
+def test_apply_rescore_updates_report_once(tmp_path):
+    results = tmp_path / "results" / "toy" / "m"
+    results.mkdir(parents=True)
+    report_path = results / "m_toy_evaluation_report.json"
+    report_path.write_text(json.dumps(_report(True)))
+    split = tmp_path / "splits" / "toy"
+    split.mkdir(parents=True)
+    pd.DataFrame({"class": ["a"] * 76 + ["b"] * 24}).to_csv(
+        split / "y_test.csv", index=False
+    )
+    rescore_utility.collect(tmp_path / "results", tmp_path / "splits", apply=True)
+    updated = json.loads(report_path.read_text())
+    assert updated["dimension_scores"]["utility"] == pytest.approx(0.0, abs=1e-6)
+    assert updated["full_results"]["utility"]["utility_method"] == "baseline_normalised"
+    assert updated["composite_score"] == pytest.approx(0.25 * 0.9 / 0.6)
+    backup = results / "m_toy_evaluation_report.before_rescore.json"
+    assert json.loads(backup.read_text())["dimension_scores"]["utility"] == 0.8
+    # second run leaves the report (and the backup) untouched
+    before = report_path.read_text()
+    rescore_utility.collect(tmp_path / "results", tmp_path / "splits", apply=True)
+    assert report_path.read_text() == before
+    assert json.loads(backup.read_text())["dimension_scores"]["utility"] == 0.8
+
+
+def test_models_filter_skips_other_models(tmp_path):
+    for model in ("m", "other"):
+        d = tmp_path / "results" / "toy" / model
+        d.mkdir(parents=True)
+        (d / f"{model}_toy_evaluation_report.json").write_text(
+            json.dumps(_report(True))
+        )
+    split = tmp_path / "splits" / "toy"
+    split.mkdir(parents=True)
+    pd.DataFrame({"class": ["a"] * 76 + ["b"] * 24}).to_csv(
+        split / "y_test.csv", index=False
+    )
+    table = rescore_utility.collect(
+        tmp_path / "results", tmp_path / "splits", models=["m"]
+    )
+    assert table["model"].tolist() == ["m"]

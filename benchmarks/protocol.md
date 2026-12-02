@@ -96,6 +96,16 @@ The first check found 28 problems in 110 scripts. They were fixed in one change:
 - **Epochs.** CoDi, CTGAN, FairTabDiffusion, GANBLR and TVAE-GAN now take their
   epochs from `epochs_for(dataset)`. This changes training time and results for
   those five models, so earlier runs of them are not comparable.
+- **Step floor on small tables.** FairTabDiffusion on car gets only 5 steps per
+  epoch at batch size 256, so 100 epochs is about 500 steps and the model was
+  undertrained. Its car script now uses `epochs_for_steps(dataset, rows,
+  batch_size)`, which keeps the standard epochs but raises them until training has
+  `MIN_GENERATOR_STEPS` (6,000) steps, as CTGAN does. Car utility rose from 0.44 to
+  0.70. The same change did not help CoDi on car (utility 0.18 before and 0.15
+  after), so CoDi keeps the standard epochs and its low score is a model limit.
+- **GReaT on car** uses 10 epochs instead of 2: with 2 epochs the synthetic data did
+  not keep the link between features and label (utility 0.07); with 10 it is 0.66.
+  The run takes about 43 minutes.
 - **Models on their own budget** (GReaT, MedGAN, PATE-GAN, RealTabFormer,
   TabDDPM, TabEBM, TabSyn) are unchanged. See section 4.
 
