@@ -473,3 +473,135 @@ def test_normal_synthetic_labels_are_not_flagged_degenerate():
     synth = _binary_frame(seed=36)
     results = UtilityEvaluation(real, synth, target_col="label").evaluate()
     assert results["utility_method"] != "degenerate_synthetic_label"
+
+
+@pytest.mark.parametrize("held_out", [False, True])
+@pytest.mark.parametrize("labels", [[0, 1], ["g", "h"], ["多数", "少数"]])
+def test_collapsed_labels_keep_original_counts_and_zero_in_saved_composite(
+    monkeypatch, tmp_path, labels, held_out
+):
+    """MedGAN magic's collapsed target remains a scored dimension in reports."""
+    real = _binary_frame().assign(label=[labels[i % 2] for i in range(20)])
+    synth = real.assign(label=labels[1])
+    evaluator = UtilityEvaluation(
+        real, synth, "label", test_data=real.copy() if held_out else None
+    )
+
+    def unexpected_training(*args, **kwargs):
+        pytest.fail(
+            "Collapsed targets must be detected before feature encoding or training"
+        )
+
+    monkeypatch.setattr(evaluator, "_encode", unexpected_training)
+    monkeypatch.setattr(
+        "katabatic.evaluate.utility.evaluation._make_classifiers", unexpected_training
+    )
+
+    results = evaluator.evaluate()
+
+    assert results["utility_score"] == results["utility_score_raw"] == 0.0
+    assert results["utility_method"] == "degenerate_synthetic_label"
+    assert results["synthetic_class_counts"] == {str(labels[1]): len(synth)}
+    assert results["tstr"] == results["trtr"] == results["delta"] == {}
+    json.dumps(results, allow_nan=False)
+
+    report = EvaluationReport({"utility": results, "fidelity": {"fidelity_score": 1.0}})
+    report.save(str(tmp_path), prefix="medgan_magic_")
+    saved = json.loads((tmp_path / "medgan_magic_evaluation_report.json").read_text())
+    json.dumps(saved, allow_nan=False)
+    assert saved["dimension_scores"]["utility"] == 0.0
+    assert saved["weights_used"]["utility"] == pytest.approx(0.5833)
+    assert saved["composite_score"] == pytest.approx(0.4167)
+    assert saved["full_results"]["utility"] == results
+    assert saved["failed_dimensions"] == []
+
+
+def test_collapsed_unicode_counts_survive_limited_console(monkeypatch):
+    real = _binary_frame().assign(label=["多数", "少数"] * 10)
+    synth = real.assign(label="少数")
+    output = io.BytesIO()
+    stream = io.TextIOWrapper(output, encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", stream)
+
+    results = UtilityEvaluation(real, synth, "label").evaluate()
+    stream.flush()
+
+    assert results["synthetic_class_counts"] == {"少数": 20}
+    assert b"\\u5c11\\u6570" in output.getvalue()
+
+
+def test_empty_synthetic_labels_score_zero_without_training():
+    real = _binary_frame()
+    results = UtilityEvaluation(real, real.iloc[:0], "label").evaluate()
+
+    assert results["utility_score"] == 0.0
+    assert results["utility_method"] == "degenerate_synthetic_label"
+    assert results["synthetic_class_counts"] == {}
+    json.dumps(results, allow_nan=False)
+
+
+@pytest.mark.parametrize("source", ["real", "synthetic", "test"])
+@pytest.mark.parametrize("string_labels", [False, True])
+def test_missing_target_labels_are_rejected_before_encoding(source, string_labels):
+    real = _binary_frame()
+    if string_labels:
+        real = real.assign(label=real["label"].map({0: "g", 1: "h"}))
+    frames = {"real": real, "synthetic": real.copy(), "test": real.copy()}
+    frames[source].loc[0, "label"] = None
+
+    with pytest.raises(ValueError, match="target labels contain missing values"):
+        UtilityEvaluation(
+            frames["real"], frames["synthetic"], "label", test_data=frames["test"]
+        ).evaluate()
+
+
+def test_invalid_numeric_target_labels_are_rejected_instead_of_coerced_to_nan():
+    real = _binary_frame()
+    synth = real.assign(label="invalid")
+
+    with pytest.raises(ValueError, match="target labels must be numeric"):
+        UtilityEvaluation(real, synth, "label").evaluate()
+
+
+@pytest.mark.parametrize("source", ["real", "synthetic", "test"])
+def test_infinite_target_labels_are_rejected(source):
+    real = _binary_frame().astype({"label": float})
+    frames = {"real": real, "synthetic": real.copy(), "test": real.copy()}
+    frames[source].loc[0, "label"] = np.inf
+
+    with pytest.raises(ValueError, match="only finite values"):
+        UtilityEvaluation(
+            frames["real"], frames["synthetic"], "label", test_data=frames["test"]
+        ).evaluate()
+
+
+def test_single_class_held_out_test_omits_undefined_auc_and_serializes(monkeypatch):
+    monkeypatch.setattr(
+        "katabatic.evaluate.utility.evaluation._make_classifiers",
+        lambda: {"Dummy": DummyClassifier(strategy="most_frequent")},
+    )
+    real = _binary_frame()
+    test = real[real["label"] == 1].copy()
+
+    results = UtilityEvaluation(
+        real, real.copy(), "label", test_data=test, n_folds=2
+    ).evaluate()
+
+    for protocol in ("tstr", "trtr", "delta"):
+        assert "auc" not in results[protocol]["Dummy"]
+    json.dumps(results, allow_nan=False)
+
+
+def test_binary_real_target_with_extra_synthetic_class_omits_auc(monkeypatch):
+    monkeypatch.setattr(
+        "katabatic.evaluate.utility.evaluation._make_classifiers",
+        lambda: {"Dummy": DummyClassifier(strategy="most_frequent")},
+    )
+    real = _binary_frame(n=30)
+    synth = real.assign(label=[0, 1, 2] * 10)
+
+    results = UtilityEvaluation(real, synth, "label", n_folds=2).evaluate()
+
+    for protocol in ("tstr", "trtr", "delta"):
+        assert "auc" not in results[protocol]["Dummy"]
+    json.dumps(results, allow_nan=False)

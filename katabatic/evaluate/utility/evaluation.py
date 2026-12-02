@@ -89,6 +89,11 @@ class UtilityEvaluation(Evaluation):
     data matches or exceeds real performance. The earlier raw-delta score is
     kept as ``utility_score_raw``. Per-class recall is diagnostic only.
 
+    Synthetic labels with fewer than two classes supported by ``n_folds``
+    rows score zero with ``utility_method=degenerate_synthetic_label`` and
+    original-label class counts. No classifiers are trained in that case.
+    Undefined AUC (including a single-class test set) is omitted.
+
     Parameters
     ----------
     real_data : pd.DataFrame
@@ -120,11 +125,6 @@ class UtilityEvaluation(Evaluation):
         self._class_names = None
 
     def evaluate(self) -> dict:
-        X_synth = self._encode(
-            self.synthetic_data.drop(columns=[self.target_col])
-        ).values
-        X_real = self._encode(self.real_data.drop(columns=[self.target_col])).values
-
         y_real_raw = self.real_data[self.target_col]
         y_synth_raw = self.synthetic_data[self.target_col]
         y_test_raw = (
@@ -133,10 +133,28 @@ class UtilityEvaluation(Evaluation):
             else y_real_raw
         )
 
+        for name, labels in (
+            ("Real training", y_real_raw),
+            ("Synthetic", y_synth_raw),
+            ("Real test", y_test_raw),
+        ):
+            if labels.isna().any():
+                raise ValueError(f"{name} target labels contain missing values.")
+            if name != "Synthetic" and labels.empty:
+                raise ValueError(f"{name} target labels are empty.")
+
         if pd.api.types.is_numeric_dtype(y_real_raw):
             y_real = y_real_raw.values
-            y_synth = pd.to_numeric(y_synth_raw, errors="coerce").values
-            y_test = pd.to_numeric(y_test_raw, errors="coerce").values
+            try:
+                y_synth = pd.to_numeric(y_synth_raw, errors="raise").values
+                y_test = pd.to_numeric(y_test_raw, errors="raise").values
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "Synthetic and real test target labels must be numeric "
+                    "when real training labels are numeric."
+                ) from exc
+            if not all(np.isfinite(y).all() for y in (y_real, y_synth, y_test)):
+                raise ValueError("Target labels must contain only finite values.")
         else:
             le = LabelEncoder()
             sources = [y_real_raw, y_synth_raw]
@@ -157,14 +175,19 @@ class UtilityEvaluation(Evaluation):
             self._class_names = le.inverse_transform(self._labels).tolist()
 
         if self._synthetic_labels_unusable(y_synth):
-            return self._degenerate_result(y_synth, y_test)
+            return self._degenerate_result(y_synth_raw, y_test)
+
+        X_synth = self._encode(
+            self.synthetic_data.drop(columns=[self.target_col])
+        ).values
+        X_real = self._encode(self.real_data.drop(columns=[self.target_col])).values
 
         if self.test_data is not None:
             X_test = self._encode(self.test_data.drop(columns=[self.target_col])).values
         else:
             X_test = X_real
 
-        is_binary = len(np.unique(y_real)) == 2
+        is_binary = len(self._labels) == 2
         cv = StratifiedKFold(n_splits=self.n_folds, shuffle=True, random_state=42)
 
         tstr_results = {}
@@ -232,10 +255,12 @@ class UtilityEvaluation(Evaluation):
             "utility_method": DEGENERATE_METHOD,
             "utility_score": 0.0,
         }
-        print(
+        warning = (
             "\nWARNING: synthetic labels cannot train a classifier "
             f"(class counts {results['synthetic_class_counts']}); utility = 0."
         )
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(warning.encode(encoding, errors="backslashreplace").decode(encoding))
         self._print_summary(results)
         return results
 
@@ -306,10 +331,12 @@ class UtilityEvaluation(Evaluation):
         )
         recalls = recall_score(y, y_pred, labels=labels, average=None, zero_division=0)
         metrics["per_class_recall"] = dict(zip(class_names, map(float, recalls)))
-        if is_binary:
+        if is_binary and len(labels) == 2 and len(np.unique(y)) == 2:
             try:
                 y_prob = clf.predict_proba(X)[:, 1]
-                metrics["auc"] = roc_auc_score(y, y_prob)
+                auc = roc_auc_score(y, y_prob)
+                if np.isfinite(auc):
+                    metrics["auc"] = float(auc)
             except Exception as e:
                 print(f"  [WARNING] AUC could not be computed: {e}")
         return metrics
