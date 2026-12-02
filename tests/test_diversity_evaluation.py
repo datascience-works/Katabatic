@@ -1,5 +1,6 @@
 """Unit tests for katabatic/evaluate/diversity/evaluation.py."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -164,3 +165,47 @@ def test_print_summary_runs_without_error(mixed_data, capsys):
     assert "Category Coverage" in captured.out
     assert "Bin Coverage" in captured.out
     assert "Gower distance distribution similarity" in captured.out
+
+
+def test_gower_distances_stay_within_zero_and_one_for_out_of_range_values():
+    real = pd.DataFrame({"num": [0.0, 1.0, 2.0, 3.0]})
+    synth = pd.DataFrame({"num": [-100.0, 500.0, 1000.0, -50.0]})
+    ev = DiversityEvaluation(real, synth, categorical_cols=[], continuous_cols=["num"])
+    dists = ev._pairwise_gower(synth, [], ["num"], {"num": 3.0})
+    assert len(dists) > 0
+    assert dists.min() >= 0.0
+    assert dists.max() <= 1.0
+
+
+def test_gower_similarity_in_range_when_synthetic_is_far_outside_real_range():
+    real = pd.DataFrame({"num": np.linspace(0, 1, 20), "cat": ["a", "b"] * 10})
+    synth = pd.DataFrame({"num": np.linspace(-1000, 1000, 20), "cat": ["a", "b"] * 10})
+    ev = DiversityEvaluation(
+        real, synth, categorical_cols=["cat"], continuous_cols=["num"]
+    )
+    similarity = ev._compute_gower_similarity()
+    assert similarity is not None
+    assert 0.0 <= similarity <= 1.0
+
+
+def test_category_coverage_ignores_int_float_str_type_differences():
+    real = pd.DataFrame({"edu": [9, 10, 13, 13], "y": [0, 1, 0, 1]})
+    synth = pd.DataFrame({"edu": ["9", "10", "13", "13"], "y": [0, 1, 0, 1]})
+    ev = DiversityEvaluation(real, synth, categorical_cols=["edu"], continuous_cols=[])
+    assert ev._compute_category_coverage()["edu"] == 1.0
+    synth_f = synth.assign(edu=[9.0, 10.0, 13.0, 13.0])
+    ev = DiversityEvaluation(real, synth_f, categorical_cols=["edu"], continuous_cols=[])
+    assert ev._compute_category_coverage()["edu"] == 1.0
+
+
+def test_category_coverage_text_values_still_compared_exactly():
+    real = pd.DataFrame({"c": ["2", "3", "4", "5more"]})
+    synth = pd.DataFrame({"c": ["2", "3", "4", "4"]})
+    ev = DiversityEvaluation(real, synth, categorical_cols=["c"], continuous_cols=[])
+    assert ev._compute_category_coverage()["c"] == 0.75
+
+
+def test_category_coverage_text_that_looks_like_nan_or_inf_matches_itself():
+    real = pd.DataFrame({"c": ["nan", "inf", "Infinity", "a"]})
+    ev = DiversityEvaluation(real, real.copy(), categorical_cols=["c"], continuous_cols=[])
+    assert ev._compute_category_coverage()["c"] == 1.0
