@@ -1,28 +1,33 @@
-# Need someone added? Contact:
-# @Talos-1 (Alex Ryan),
-# @janudi0531-debug (Janudi Disara Ranasinghe), or
-# @laxminarsimha01 (Laxmi Narsimha Reddy Nalla)
+# Code owners for Katabatic, T3 2026.
+# GitHub requests a review from these people when a PR touches the matching paths.
+# The last matching pattern wins, so specific paths come after the default.
+# Need someone added? Contact a stream lead:
+# @Akshit307 (Akshit Bhullar, PyPI Release & DevOps),
+# @Manan2213 (Manan Kishorbhai Panara, Testing & Model Validation),
+# @SIDHANT036 (Sidhant Narang, Benchmarking & Evaluation).
+# Documentation lead to be added once their GitHub username is confirmed.
 
-# Default fallback
-*                    @Talos-1 @janudi0531-debug @laxminarsimha01 @ndamaj @zachariahchristie
+# Default fallback: any stream lead
+*                        @Akshit307 @Manan2213 @SIDHANT036
 
-# Shared build managed by Dev/MLOps Leads
-/.github/            @Talos-1 @janudi0531-debug @laxminarsimha01
-/poetry.lock         @Talos-1 @janudi0531-debug @laxminarsimha01
-/pyproject.toml      @Talos-1 @janudi0531-debug @laxminarsimha01
-**/Makefile          @Talos-1 @janudi0531-debug @laxminarsimha01
-**/Dockerfile        @Talos-1 @janudi0531-debug @laxminarsimha01
-/tests/              @Talos-1 @janudi0531-debug @laxminarsimha01
-/*.py                @Talos-1 @janudi0531-debug @laxminarsimha01
+# PyPI Release & DevOps: build, CI/CD and release files
+/.github/                @Akshit307 @Manan2213
+/poetry.lock             @Akshit307 @Manan2213
+/pyproject.toml          @Akshit307 @Manan2213
+**/Makefile              @Akshit307 @Manan2213
+**/Dockerfile            @Akshit307 @Manan2213
+/scripts/                @Akshit307 @Manan2213
+/*.py                    @Akshit307 @Manan2213
 
-# Model Development Leads (+ DevOps for support)
-/katabatic/models/   @ndamaj @PriyanshiDavid @Talos-1 @janudi0531-debug @laxminarsimha01
-/katabatic/experimental/ @ndamaj @PriyanshiDavid @Talos-1 @janudi0531-debug @laxminarsimha01
+# Testing & Model Validation (+ DevOps for support)
+/tests/                  @Manan2213 @Akshit307
+/katabatic/models/       @Manan2213 @Akshit307
+/katabatic/experimental/ @Manan2213 @Akshit307
 
-# Benchmarking & Evaluation Leads (+ DevOps for support)
-/examples/           @royal2510 @zachariahchristie @InuriN @savindeehasara @Talos-1 @janudi0531-debug @laxminarsimha01
-/benchmarks/         @royal2510 @zachariahchristie @InuriN @savindeehasara @Talos-1 @janudi0531-debug @laxminarsimha01
-/katabatic/evaluate/ @royal2510 @zachariahchristie @InuriN @savindeehasara @Talos-1 @janudi0531-debug @laxminarsimha01
+# Benchmarking & Evaluation (+ DevOps for support)
+/examples/               @SIDHANT036 @Akshit307
+/benchmarks/             @SIDHANT036 @Akshit307
+/katabatic/evaluate/     @SIDHANT036 @Akshit307
 
-# Dashboard & UI Leads (+ Alex for support)
-/frontend/           @s223991203 @Dipsan49 @Talos-1
+# Frontend (on hold this trimester): DevOps lead as fallback
+/frontend/               @Akshit307
