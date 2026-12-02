@@ -25,10 +25,25 @@ from katabatic.evaluate.base_evaluation import Evaluation
 
 
 def load_data(synthetic_dir, real_test_dir):
-    x_synth = pd.read_csv(os.path.join(synthetic_dir, "x_synth.csv"))
-    y_synth = pd.read_csv(os.path.join(synthetic_dir, "y_synth.csv")).values.ravel()
-    x_test = pd.read_csv(os.path.join(real_test_dir, "x_test.csv"))
-    y_test = pd.read_csv(os.path.join(real_test_dir, "y_test.csv")).values.ravel()
+    def read_csv(directory, filename):
+        try:
+            return pd.read_csv(os.path.join(directory, filename))
+        except pd.errors.EmptyDataError as exc:
+            raise ValueError(f"TSTR {filename} is empty or has no columns.") from exc
+
+    def read_labels(directory, filename):
+        frame = read_csv(directory, filename)
+        if frame.shape[1] != 1:
+            raise ValueError(
+                f"TSTR {filename} must contain exactly one label column; "
+                f"found {frame.shape[1]}."
+            )
+        return frame.iloc[:, 0].to_numpy()
+
+    x_synth = read_csv(synthetic_dir, "x_synth.csv")
+    y_synth = read_labels(synthetic_dir, "y_synth.csv")
+    x_test = read_csv(real_test_dir, "x_test.csv")
+    y_test = read_labels(real_test_dir, "y_test.csv")
     return x_synth, y_synth, x_test, y_test
 
 
@@ -94,6 +109,43 @@ class TSTREvaluation(Evaluation):
         )
         return inst, eval_ref
 
+    def _validate_data(self) -> None:
+        """Reject unusable splits before encoding features or fitting classifiers."""
+        for name, features, labels in (
+            ("synthetic training", self.x_train, self.y_train),
+            ("real test", self.x_test, self.y_test),
+        ):
+            if features.empty:
+                raise ValueError(
+                    f"TSTR {name} features must contain at least one row and one column."
+                )
+            if len(features) != len(labels):
+                raise ValueError(
+                    f"TSTR {name} row-count mismatch: {len(features)} feature rows "
+                    f"and {len(labels)} labels."
+                )
+            if pd.isna(labels).any():
+                raise ValueError(f"TSTR {name} labels contain missing values.")
+            if pd.api.types.is_numeric_dtype(labels) and not np.isfinite(labels).all():
+                raise ValueError(f"TSTR {name} labels contain non-finite values.")
+
+        if self.x_train.shape[1] != self.x_test.shape[1]:
+            raise ValueError(
+                f"TSTR feature-count mismatch. Synthetic has {self.x_train.shape[1]} columns while real test has {self.x_test.shape[1]}."
+            )
+        missing = self.x_train.columns.difference(self.x_test.columns).tolist()
+        unexpected = self.x_test.columns.difference(self.x_train.columns).tolist()
+        if missing or unexpected:
+            raise ValueError(
+                "TSTR feature-schema mismatch. "
+                f"Real test is missing columns {missing} and has unexpected columns {unexpected}."
+            )
+        if len(pd.unique(self.y_train)) < 2:
+            raise ValueError(
+                "TSTR synthetic training labels must contain at least two classes; "
+                "the generator produced a single class."
+            )
+
     @staticmethod
     def _encode_features(
         x_train: pd.DataFrame, x_test: pd.DataFrame
@@ -126,13 +178,17 @@ class TSTREvaluation(Evaluation):
 
     def evaluate(self):
         results = {}
-
-        if self.x_train.shape[1] != self.x_test.shape[1]:
-            raise ValueError(
-                f"TSTR feature-count mismatch. Synthetic has {self.x_train.shape[1]} columns while real test has {self.x_test.shape[1]}."
-            )
-
-        x_train, x_test = self._encode_features(self.x_train, self.x_test)
+        self._validate_data()
+        # Numeric-only inputs bypass ColumnTransformer, so align by name here as
+        # well as for categorical inputs instead of relying on CSV column order.
+        x_train, x_test = self._encode_features(
+            self.x_train, self.x_test.loc[:, self.x_train.columns]
+        )
+        for name, features in (("synthetic training", x_train), ("real test", x_test)):
+            if not np.isfinite(features).all():
+                raise ValueError(
+                    f"TSTR {name} encoded features contain missing or non-finite values."
+                )
 
         # Encode labels.
         label_encoder = LabelEncoder().fit(self.y_train)
@@ -140,6 +196,7 @@ class TSTREvaluation(Evaluation):
         # Keep the same class set for every classifier, including real classes
         # absent from synthetic training data.
         metric_labels = np.unique(np.concatenate([self.y_train, self.y_test]))
+        compute_auc = len(metric_labels) == 2 and len(np.unique(self.y_test)) == 2
         # Numeric synthetic labels can round-trip through CSV as floats. Prefer
         # the real test labels' spelling for readable, stable recall keys.
         label_names = {label: str(label) for label in np.unique(self.y_test)}
@@ -168,15 +225,15 @@ class TSTREvaluation(Evaluation):
                 x_test_scaled = scaler.transform(x_test)
                 model.fit(x_train_scaled, self.y_train)
                 y_pred = model.predict(x_test_scaled)
-                y_prob = model.predict_proba(x_test_scaled)[:, 1]
+                x_eval = x_test_scaled
             elif name == "XGBoost":
                 model.fit(x_train, y_train_encoded)
                 y_pred = label_encoder.inverse_transform(model.predict(x_test))
-                y_prob = model.predict_proba(x_test)[:, 1]
+                x_eval = x_test
             else:
                 model.fit(x_train, self.y_train)
                 y_pred = model.predict(x_test)
-                y_prob = model.predict_proba(x_test)[:, 1]
+                x_eval = x_test
 
             metrics = {
                 "Accuracy": accuracy_score(self.y_test, y_pred),
@@ -205,8 +262,10 @@ class TSTREvaluation(Evaluation):
                 },
             }
 
-            # Add AUC for binary classification
-            if len(np.unique(self.y_test)) == 2:
+            # A binary test subset of a multiclass task is not a binary task;
+            # its second probability column need not match the positive label.
+            if compute_auc:
+                y_prob = model.predict_proba(x_eval)[:, 1]
                 metrics["AUC"] = roc_auc_score(self.y_test, y_prob)
 
             results[name] = metrics

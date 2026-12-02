@@ -316,16 +316,15 @@ TSTR and TRTR results include a mean and standard deviation across folds, plus
 TRTR minus TSTR deltas for every metric and class. Macro-F1 gives each class equal
 weight, making poor minority-class performance visible alongside weighted F1.
 
-The utility score measures how much of the real model's advantage over a
-majority-class guesser the synthetic data keeps. For each classifier and each
-available metric (accuracy, weighted F1, macro-F1 and AUC), the gap
-`TRTR - TSTR` is divided by the headroom `TRTR - majority baseline` and clipped to
-`[0, 1]`; the score is `1 - mean(gap)`. Metrics where the real model barely beats
-the baseline (headroom below 0.02) are skipped. Synthetic data that only teaches a
-classifier to predict the majority class therefore scores 0, and data with fewer
-than two usable classes scores 0 with `utility_method: "degenerate_synthetic_label"`.
-The earlier raw-delta score (`1 - mean(TRTR - TSTR)`) is kept as `utility_score_raw`.
-Per-class recall is diagnostic and does not affect the score. Macro-F1 and recall use
+The utility score is `1 - mean(clip((TRTR - TSTR) / (TRTR - majority baseline), 0, 1))`
+across classifiers and the available accuracy, weighted F1, macro-F1 and AUC
+metrics, so it measures how much of the real model's advantage over a majority-class
+guesser the synthetic data keeps. Metrics with real-model headroom below `0.02` are
+skipped; if none remain, the score falls back to `1 - mean(TRTR - TSTR)`, clipped to
+`[0, 1]`. Synthetic data with fewer than two usable classes scores 0 with
+`utility_method: "degenerate_synthetic_label"`. The raw score is also retained as
+`utility_score_raw`, and `utility_method` records the formula used. Per-class recall is
+diagnostic and does not affect this weighting. Macro-F1 and recall use
 one fixed set of labels from real, synthetic and held-out data across all folds;
 undefined class scores are zero. Full metric details are included in saved JSON
 reports:
@@ -336,6 +335,14 @@ utility["tstr"]["LR"]["macro_f1"]            # {"mean": ..., "std": ...}
 utility["tstr"]["LR"]["per_class_recall"]    # {"class label": {"mean": ..., "std": ...}}
 utility["delta"]["LR"]["per_class_recall"]   # {"class label": TRTR minus TSTR}
 ```
+
+If synthetic labels collapse to one class, or fewer than two classes have enough
+rows for the configured CV folds, utility is `0.0` with
+`utility_method="degenerate_synthetic_label"`. `synthetic_class_counts` records the
+original labels and counts. Utility stays in the weighted composite and saved
+reports, including for MedGAN Magic; it is not treated as a failed dimension.
+Missing or invalid target values raise a validation error. Undefined binary AUC
+(for example a single-class held-out set) is omitted from the metrics.
 
 To use your own evaluation, pass it as `pipeline=`, in the same way scikit-learn takes a `scoring=`
 argument. It can be any object with a `run()` method. `evaluate()` still does the sampling and
@@ -389,6 +396,15 @@ JSON. Console output and CSV reports list each class as `Recall (class=<label>)`
 keeping the existing `Model,Metric,Value` CSV columns. Macro-F1 and recall use the
 union of synthetic-training and real-test classes, with undefined class scores
 set to zero.
+
+Before fitting classifiers, standalone TSTR validates nonempty features, matching
+feature names and counts, one target column per label CSV, matching feature/label
+row counts, and complete, finite numeric inputs. Test features with the same names
+in a different order are aligned to the synthetic training schema. Synthetic
+training labels must contain at least two classes; otherwise a clear `ValueError`
+is raised before metrics or reports are written. A single-class real test set is
+still scored, with AUC omitted. AUC is only reported when the full task and test
+labels are binary.
 
 **Statistical fidelity** (categorical JSD, continuous Wasserstein distance, correlation
 preservation, and DCR — distance to closest record) is available via
