@@ -1,5 +1,6 @@
 import csv
 import os
+import sys
 import warnings
 from typing import Any
 
@@ -8,7 +9,7 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.metrics import accuracy_score, f1_score, recall_score, roc_auc_score
 from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder, StandardScaler
 
@@ -24,10 +25,25 @@ from katabatic.evaluate.base_evaluation import Evaluation
 
 
 def load_data(synthetic_dir, real_test_dir):
-    x_synth = pd.read_csv(os.path.join(synthetic_dir, "x_synth.csv"))
-    y_synth = pd.read_csv(os.path.join(synthetic_dir, "y_synth.csv")).values.ravel()
-    x_test = pd.read_csv(os.path.join(real_test_dir, "x_test.csv"))
-    y_test = pd.read_csv(os.path.join(real_test_dir, "y_test.csv")).values.ravel()
+    def read_csv(directory, filename):
+        try:
+            return pd.read_csv(os.path.join(directory, filename))
+        except pd.errors.EmptyDataError as exc:
+            raise ValueError(f"TSTR {filename} is empty or has no columns.") from exc
+
+    def read_labels(directory, filename):
+        frame = read_csv(directory, filename)
+        if frame.shape[1] != 1:
+            raise ValueError(
+                f"TSTR {filename} must contain exactly one label column; "
+                f"found {frame.shape[1]}."
+            )
+        return frame.iloc[:, 0].to_numpy()
+
+    x_synth = read_csv(synthetic_dir, "x_synth.csv")
+    y_synth = read_labels(synthetic_dir, "y_synth.csv")
+    x_test = read_csv(real_test_dir, "x_test.csv")
+    y_test = read_labels(real_test_dir, "y_test.csv")
     return x_synth, y_synth, x_test, y_test
 
 
@@ -93,6 +109,43 @@ class TSTREvaluation(Evaluation):
         )
         return inst, eval_ref
 
+    def _validate_data(self) -> None:
+        """Reject unusable splits before encoding features or fitting classifiers."""
+        for name, features, labels in (
+            ("synthetic training", self.x_train, self.y_train),
+            ("real test", self.x_test, self.y_test),
+        ):
+            if features.empty:
+                raise ValueError(
+                    f"TSTR {name} features must contain at least one row and one column."
+                )
+            if len(features) != len(labels):
+                raise ValueError(
+                    f"TSTR {name} row-count mismatch: {len(features)} feature rows "
+                    f"and {len(labels)} labels."
+                )
+            if pd.isna(labels).any():
+                raise ValueError(f"TSTR {name} labels contain missing values.")
+            if pd.api.types.is_numeric_dtype(labels) and not np.isfinite(labels).all():
+                raise ValueError(f"TSTR {name} labels contain non-finite values.")
+
+        if self.x_train.shape[1] != self.x_test.shape[1]:
+            raise ValueError(
+                f"TSTR feature-count mismatch. Synthetic has {self.x_train.shape[1]} columns while real test has {self.x_test.shape[1]}."
+            )
+        missing = self.x_train.columns.difference(self.x_test.columns).tolist()
+        unexpected = self.x_test.columns.difference(self.x_train.columns).tolist()
+        if missing or unexpected:
+            raise ValueError(
+                "TSTR feature-schema mismatch. "
+                f"Real test is missing columns {missing} and has unexpected columns {unexpected}."
+            )
+        if len(pd.unique(self.y_train)) < 2:
+            raise ValueError(
+                "TSTR synthetic training labels must contain at least two classes; "
+                "the generator produced a single class."
+            )
+
     @staticmethod
     def _encode_features(
         x_train: pd.DataFrame, x_test: pd.DataFrame
@@ -125,17 +178,28 @@ class TSTREvaluation(Evaluation):
 
     def evaluate(self):
         results = {}
-
-        if self.x_train.shape[1] != self.x_test.shape[1]:
-            raise ValueError(
-                f"TSTR feature-count mismatch. Synthetic has {self.x_train.shape[1]} columns while real test has {self.x_test.shape[1]}."
-            )
-
-        x_train, x_test = self._encode_features(self.x_train, self.x_test)
+        self._validate_data()
+        # Numeric-only inputs bypass ColumnTransformer, so align by name here as
+        # well as for categorical inputs instead of relying on CSV column order.
+        x_train, x_test = self._encode_features(
+            self.x_train, self.x_test.loc[:, self.x_train.columns]
+        )
+        for name, features in (("synthetic training", x_train), ("real test", x_test)):
+            if not np.isfinite(features).all():
+                raise ValueError(
+                    f"TSTR {name} encoded features contain missing or non-finite values."
+                )
 
         # Encode labels.
         label_encoder = LabelEncoder().fit(self.y_train)
         y_train_encoded = label_encoder.transform(self.y_train)
+        # Keep the same class set for every classifier, including real classes
+        # absent from synthetic training data.
+        metric_labels = np.unique(np.concatenate([self.y_train, self.y_test]))
+        compute_auc = len(metric_labels) == 2 and len(np.unique(self.y_test)) == 2
+        # Numeric synthetic labels can round-trip through CSV as floats. Prefer
+        # the real test labels' spelling for readable, stable recall keys.
+        label_names = {label: str(label) for label in np.unique(self.y_test)}
 
         models: dict[str, Any] = {
             "LR": LogisticRegression(),
@@ -161,23 +225,47 @@ class TSTREvaluation(Evaluation):
                 x_test_scaled = scaler.transform(x_test)
                 model.fit(x_train_scaled, self.y_train)
                 y_pred = model.predict(x_test_scaled)
-                y_prob = model.predict_proba(x_test_scaled)[:, 1]
+                x_eval = x_test_scaled
             elif name == "XGBoost":
                 model.fit(x_train, y_train_encoded)
                 y_pred = label_encoder.inverse_transform(model.predict(x_test))
-                y_prob = model.predict_proba(x_test)[:, 1]
+                x_eval = x_test
             else:
                 model.fit(x_train, self.y_train)
                 y_pred = model.predict(x_test)
-                y_prob = model.predict_proba(x_test)[:, 1]
+                x_eval = x_test
 
             metrics = {
                 "Accuracy": accuracy_score(self.y_test, y_pred),
-                "F1 Score": f1_score(self.y_test, y_pred, average="weighted"),
+                "F1 Score": f1_score(
+                    self.y_test, y_pred, average="weighted", zero_division=0
+                ),
+                "Macro F1 Score": f1_score(
+                    self.y_test,
+                    y_pred,
+                    labels=metric_labels,
+                    average="macro",
+                    zero_division=0,
+                ),
+                "Per-Class Recall": {
+                    label_names.get(label, str(label)): float(recall)
+                    for label, recall in zip(
+                        metric_labels,
+                        recall_score(
+                            self.y_test,
+                            y_pred,
+                            labels=metric_labels,
+                            average=None,
+                            zero_division=0,
+                        ),
+                    )
+                },
             }
 
-            # Add AUC for binary classification
-            if len(np.unique(self.y_test)) == 2:
+            # A binary test subset of a multiclass task is not a binary task;
+            # its second probability column need not match the positive label.
+            if compute_auc:
+                y_prob = model.predict_proba(x_eval)[:, 1]
                 metrics["AUC"] = roc_auc_score(self.y_test, y_prob)
 
             results[name] = metrics
@@ -194,25 +282,49 @@ class TSTREvaluation(Evaluation):
         print("\nTSTR Evaluation Results:")
         for model_name, metrics in results.items():
             print(f"\n{model_name}:")
-            for metric_name, value in metrics.items():
-                print(f"{metric_name}: {value:.4f}")
+            for metric_name, value in self._metric_items(metrics):
+                line = f"{metric_name}: {value:.4f}"
+                encoding = getattr(sys.stdout, "encoding", None)
+                if encoding:
+                    line = line.encode(encoding, errors="backslashreplace").decode(
+                        encoding
+                    )
+                print(line)
 
         return results
 
-    def _save_results_artifact(self, results: dict[str, dict[str, float]]) -> None:
+    @staticmethod
+    def _metric_items(metrics):
+        """Flatten class recall into labelled rows for console and CSV output."""
+        for metric_name, value in metrics.items():
+            if metric_name == "Per-Class Recall":
+                for label, recall in value.items():
+                    yield f"Recall (class={label})", recall
+            else:
+                yield metric_name, value
+
+    def _save_results_artifact(self, results: dict[str, dict[str, Any]]) -> None:
         store = self._artifact_store
         ref = self._evaluation_ref
         assert store is not None and ref is not None
 
         serializable: dict[str, Any] = {
-            k: {m: float(v) for m, v in d.items()} for k, d in results.items()
+            k: {
+                m: (
+                    {label: float(recall) for label, recall in v.items()}
+                    if isinstance(v, dict)
+                    else float(v)
+                )
+                for m, v in d.items()
+            }
+            for k, d in results.items()
         }
         store.save_json(ref.metrics_relpath, serializable)
 
         report_path = self._artifact_report_relpath
         lines = []
         for model_name, metrics in results.items():
-            for metric_name, value in metrics.items():
+            for metric_name, value in self._metric_items(metrics):
                 lines.append((model_name, metric_name, round(float(value), 4)))
 
         p = store.open_path(report_path)
@@ -234,11 +346,11 @@ class TSTREvaluation(Evaluation):
         os.makedirs(results_dir, exist_ok=True)
         output_path = os.path.join(results_dir, f"{model_name}_tstr.csv")
 
-        with open(output_path, mode="w", newline="") as file:
+        with open(output_path, mode="w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             writer.writerow(["Model", "Metric", "Value"])
             for model_name, metrics in results.items():
-                for metric_name, value in metrics.items():
+                for metric_name, value in TSTREvaluation._metric_items(metrics):
                     writer.writerow([model_name, metric_name, round(value, 4)])
 
         print(f"\nResults saved to: {output_path}")
