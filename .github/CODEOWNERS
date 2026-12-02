@@ -4,8 +4,8 @@
 # Need someone added? Contact a stream lead:
 # @Akshit307 (Akshit Bhullar, PyPI Release & DevOps),
 # @Manan2213 (Manan Kishorbhai Panara, Testing & Model Validation),
-# @SIDHANT036 (Sidhant Narang, Benchmarking & Evaluation).
-# Documentation lead to be added once their GitHub username is confirmed.
+# @SIDHANT036 (Sidhant Narang, Benchmarking & Evaluation),
+# @abdelkhouja (Abdel Ali Khouja, Documentation).
 
 # Default fallback: any stream lead
 *                        @Akshit307 @Manan2213 @SIDHANT036
@@ -31,3 +31,8 @@
 
 # Frontend (on hold this trimester): DevOps lead as fallback
 /frontend/               @Akshit307
+
+# Documentation (last, so it wins for doc files anywhere)
+/docs/                   @abdelkhouja @Akshit307
+/*.md                    @abdelkhouja @Akshit307
+**/README.md             @abdelkhouja @Manan2213
