@@ -101,7 +101,32 @@ def test_check_script_resolves_protocol_helpers(tmp_path):
     assert row["budget_status"] == "OK"
 
 
+def test_check_script_accepts_epochs_for_steps(tmp_path):
+    body = (
+        "from protocol import SEED, epochs_for_steps\n"
+        "m = M(epochs=epochs_for_steps('car', len(df), 256), seed=SEED)\n"
+    )
+    row = check_protocol.check_script(_script(tmp_path, body), "ctgan", "car")
+    assert row["budget_status"] == "OK"
+
+
 def test_model_without_seed_argument_is_not_applicable(tmp_path):
     path = tmp_path / "run_mst_car.py"
     path.write_text("m = MSTModel()\n")
     assert check_protocol.check_script(path, "mst", "car")["seed_status"] == "N/A"
+
+
+@pytest.mark.parametrize(
+    "dataset,rows,batch,expected",
+    [
+        ("car", 1382, 256, 1200),  # 5 steps per epoch -> 6000 steps
+        ("nursery", 10368, 256, 150),  # 40 steps per epoch -> 6000 steps
+        ("adult", 31000, 256, 150),  # already above the floor, standard epochs
+        ("car", 10, 256, 6000),  # fewer rows than one batch counts as one step
+    ],
+)
+def test_epochs_for_steps_raises_epochs_on_small_tables(dataset, rows, batch, expected):
+    assert protocol.epochs_for_steps(dataset, rows, batch) == expected
+    assert protocol.epochs_for_steps(dataset, rows, batch) >= protocol.epochs_for(
+        dataset
+    )

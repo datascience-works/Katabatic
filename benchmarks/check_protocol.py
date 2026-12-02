@@ -44,10 +44,11 @@ def _eval(node, constants):
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
-        and node.func.id == "epochs_for"
-        and len(node.args) == 1
+        and node.func.id in ("epochs_for", "epochs_for_steps")
+        and len(node.args) >= 1
         and isinstance(node.args[0], ast.Constant)
     ):
+        # epochs_for_steps only raises the standard epochs on small tables
         return protocol.epochs_for(node.args[0].value)
     return "non-constant"
 

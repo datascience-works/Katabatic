@@ -145,7 +145,8 @@ def test_missing_split_gives_a_clear_error(tmp_path):
 
 def test_script_epochs_reads_the_great_scripts():
     assert gt.script_epochs("adult") == 310
-    assert gt.script_epochs("car") == 2
+    assert gt.script_epochs("car") == 10  # car needs more epochs than the others
+    assert gt.script_epochs("nursery") == 2
 
 
 def test_a_warmup_sample_is_run_before_the_timed_one(tmp_path):

@@ -111,7 +111,8 @@ def get_system_run_details() -> None:
 
 # Training hyperparameters
 LLM = "gpt2"  # HuggingFace model checkpoint
-EPOCHS = 2  # fine-tuning epochs (keep low for eval; raise for quality)
+# Car is small. 2 epochs left the label unlearned (utility 0.07); 10 gives 0.66.
+EPOCHS = 10
 BATCH_SIZE = 2  # per-device training batch size
 EXPERIMENT_DIR = "trainer_great_car"  # one checkpoint folder per dataset
 EFFICIENT_FINETUNING = ""  # "" = full fine-tune; "lora" = LoRA (requires peft)

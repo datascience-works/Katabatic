@@ -150,7 +150,7 @@ class ConsistencyEvaluation(Evaluation):
             # A column that arrives as text must not abort the whole dimension:
             # values that are not numbers cannot satisfy a numeric bound.
             vals = pd.to_numeric(raw, errors="coerce")
-            violation_mask = (vals.isna() & raw.notna()).to_numpy()
+            violation_mask = np.array(vals.isna() & raw.notna(), dtype=bool)
 
             if col_min is not None:
                 violation_mask |= (vals < col_min).to_numpy()
