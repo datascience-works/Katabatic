@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -10,6 +11,8 @@ from katabatic.artifacts.ids import new_split_id
 from katabatic.artifacts.refs import DatasetRef
 from katabatic.utils.split_dataset import compute_train_test_split
 from katabatic.utils.train_test_consistency import sanity_check_train_test
+
+logger = logging.getLogger(__name__)
 
 
 def _copy_extra_assets(
@@ -92,7 +95,7 @@ def write_dataset_artifact(
     ref = DatasetRef(dataset_name=dataset_name, dataset_version=version)
 
     df = pd.read_csv(input_csv)
-    print(f"Loaded data with shape: {df.shape}")
+    logger.info("Loaded data with shape: %s", df.shape)
 
     df_train, df_test, _, _, _, _ = compute_train_test_split(
         df, test_size=test_size, seed=seed
@@ -101,9 +104,9 @@ def write_dataset_artifact(
     src = Path(extra_source_dir) if extra_source_dir else input_csv.parent
     y_train, y_test = _persist_frames_to_store(store, ref, df_train, df_test, src)
 
-    print("Train label distribution:\n", y_train.value_counts(normalize=True))
-    print("Test label distribution:\n", y_test.value_counts(normalize=True))
-    print(f"Saved dataset artifact under {ref.root_relpath}")
+    logger.info("Train label distribution:\n%s", y_train.value_counts(normalize=True))
+    logger.info("Test label distribution:\n%s", y_test.value_counts(normalize=True))
+    logger.info("Saved dataset artifact under %s", ref.root_relpath)
     return ref
 
 
@@ -127,13 +130,13 @@ def write_dataset_artifact_presplit(
 
     df_train = pd.read_csv(train_csv)
     df_test = pd.read_csv(test_csv)
-    print(f"Loaded presplit train {df_train.shape}, test {df_test.shape}")
+    logger.info("Loaded presplit train %s, test %s", df_train.shape, df_test.shape)
     sanity_check_train_test(df_train, df_test)
 
     src = Path(extra_source_dir) if extra_source_dir else train_csv.parent
     y_train, y_test = _persist_frames_to_store(store, ref, df_train, df_test, src)
 
-    print("Train label distribution:\n", y_train.value_counts(normalize=True))
-    print("Test label distribution:\n", y_test.value_counts(normalize=True))
-    print(f"Saved dataset artifact under {ref.root_relpath}")
+    logger.info("Train label distribution:\n%s", y_train.value_counts(normalize=True))
+    logger.info("Test label distribution:\n%s", y_test.value_counts(normalize=True))
+    logger.info("Saved dataset artifact under %s", ref.root_relpath)
     return ref
