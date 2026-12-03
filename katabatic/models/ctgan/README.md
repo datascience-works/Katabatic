@@ -83,17 +83,17 @@ Seed 42, 80/20 split, epochs and steps as above, baseline-normalised utility.
 
 | Dataset | Fidelity | Utility | Diversity | Privacy | Consistency | Stability | Composite |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Car | 0.9748 | 0.5668 | 0.9985 | 0.4607 | 0.8401 | 0.9820 | 0.7441 |
-| Nursery | 0.9740 | 0.8416 | 0.9990 | 0.4650 | 0.7284 | 0.9930 | 0.8302 |
-| Magic | 0.9845 | 0.9256 | 0.8638 | 0.5430 | 0.8035 | 0.9650 | 0.8665 |
-| Adult | 0.9454 | 0.4169 | 0.8585 | 0.7996 | 0.6050 | 0.9830 | 0.6977 |
-| Shuttle | 0.9915 | 0.8858 | 0.9080 | 0.6667 | 0.6445 | 0.9840 | 0.8624 |
+| Car | 0.9723 | 0.6714 | 0.9980 | 0.4631 | 0.8687 | 0.9765 | 0.7830 |
+| Nursery | 0.9741 | 0.8390 | 0.9978 | 0.4610 | 0.7256 | 0.9930 | 0.8283 |
+| Magic | 0.9832 | 0.9221 | 0.8588 | 0.5512 | 0.7693 | 0.9565 | 0.8619 |
+| Adult | 0.9489 | 0.3863 | 0.8990 | 0.7935 | 0.6093 | 0.9680 | 0.6907 |
+| Shuttle | 0.9915 | 0.8828 | 0.9058 | 0.6600 | 0.6419 | 0.9850 | 0.8599 |
 
-Mean composite over the five datasets: 0.800.
+Mean composite over the five datasets: 0.805. These are single runs (a second full run moved individual scores by up to 0.04 on the composite, and car utility by 0.10), so differences of that size are not meaningful.
 
 Reading the table:
-- **Adult utility is the weakest score (0.42).** Fidelity and stability are high, so the marginals are close; the link between the features and the label is only partly kept.
-- **Car utility (0.57) is lower than on the other small datasets.** Before the step floor it was 0.01, so the floor helped a lot, but car is still the smallest table.
+- **Adult utility is the weakest score (0.39).** Fidelity and stability are high, so the marginals are close; the link between the features and the label is only partly kept.
+- **Car utility (0.67) is lower than on the other small datasets.** Before the step floor it was 0.01, so the floor helped a lot, but car is still the smallest table.
 - **Privacy is low on car and nursery** because those tables contain every possible combination of their attributes, so a good generator reproduces real rows. This is a limit of the privacy score on these datasets, not a sign that CTGAN copies its training data.
 
 ---
