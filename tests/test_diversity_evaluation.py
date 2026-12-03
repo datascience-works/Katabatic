@@ -194,7 +194,9 @@ def test_category_coverage_ignores_int_float_str_type_differences():
     ev = DiversityEvaluation(real, synth, categorical_cols=["edu"], continuous_cols=[])
     assert ev._compute_category_coverage()["edu"] == 1.0
     synth_f = synth.assign(edu=[9.0, 10.0, 13.0, 13.0])
-    ev = DiversityEvaluation(real, synth_f, categorical_cols=["edu"], continuous_cols=[])
+    ev = DiversityEvaluation(
+        real, synth_f, categorical_cols=["edu"], continuous_cols=[]
+    )
     assert ev._compute_category_coverage()["edu"] == 1.0
 
 
@@ -207,5 +209,7 @@ def test_category_coverage_text_values_still_compared_exactly():
 
 def test_category_coverage_text_that_looks_like_nan_or_inf_matches_itself():
     real = pd.DataFrame({"c": ["nan", "inf", "Infinity", "a"]})
-    ev = DiversityEvaluation(real, real.copy(), categorical_cols=["c"], continuous_cols=[])
+    ev = DiversityEvaluation(
+        real, real.copy(), categorical_cols=["c"], continuous_cols=[]
+    )
     assert ev._compute_category_coverage()["c"] == 1.0
