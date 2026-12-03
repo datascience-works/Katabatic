@@ -138,43 +138,29 @@ class TabSyn(BaseModel):
 
         # 4) Split into X / y for TSTR
         state = self.state
-        n_num = state.n_num
-        n_cat = len(state.cat_sizes)
-        if n_cat == 0:
-            # If this is a regression task, there is no categorical label to emit.
-            # You can either raise or skip y_synth. TSTR expects a label, so raise:
-            raise ValueError(
-                "TSTR expects a label column, but no categorical columns were learned (regression task?)."
-            )
-
-        num_cols = [f"num_{i}" for i in range(n_num)]
-        cat_cols = [f"cat_{i}" for i in range(n_cat)]
-        # label (y) was moved to first categorical in _concat_xy
-        y_col = cat_cols[0]
-        # features = numerics + remaining categoricals
-        X_cols = num_cols + cat_cols[1:]
-
-        x_synth = df_s[X_cols].copy()
-        y_synth = df_s[y_col]
-
-        # Align synthetic feature names & order with real train CSV
-        real_x_train_path = os.path.join(data_dir, "x_train.csv")
-        try:
-            real_cols = pd.read_csv(real_x_train_path, nrows=0).columns.tolist()
-            if len(real_cols) == x_synth.shape[1]:
-                # 1) rename to real names (even if current names differ)
-                x_synth.columns = real_cols
-                # 2) reorder columns to match exactly (defensive; ensures identical order)
-                x_synth = x_synth.reindex(columns=real_cols)
+        target_name = state.target_name
+        if target_name is not None and target_name in df_s.columns:
+            y_synth = df_s[target_name]
+            x_synth = df_s.drop(columns=[target_name])
+        else:
+            n_cat = len(state.cat_sizes)
+            num_cols = [f"num_{i}" for i in range(state.n_num)]
+            cat_cols = [f"cat_{j}" for j in range(n_cat)]
+            if state.info.get("task_type") == "regression":
+                y_col = "num_0"
+                X_cols = num_cols[1:] + cat_cols
             else:
-                print(
-                    f"[TabSyn] Warning: feature count mismatch: "
-                    f"synthetic={x_synth.shape[1]} vs real={len(real_cols)}. "
-                    "Leaving synthetic column names as-is."
-                )
-        except Exception as e:
+                if n_cat == 0:
+                    raise ValueError(
+                        "Classification task but no categorical columns were learned."
+                    )
+                y_col = "cat_0"
+                X_cols = num_cols + cat_cols[1:]
+            y_synth = df_s[y_col]
+            x_synth = df_s[X_cols].copy()
             print(
-                f"[TabSyn] Warning: could not align feature names using {real_x_train_path}: {e}"
+                "[TabSyn] Warning: real column names unavailable; "
+                "synthetic CSVs use generic names."
             )
 
         # 5) Write CSVs that TSTR expects
@@ -210,10 +196,12 @@ class TabSyn(BaseModel):
         """Generate synthetic rows. If `return_df` True, returns a DataFrame."""
         if not self.is_fitted or self.state is None:
             raise RuntimeError("Call train() before sample().")
+        seed = kwargs.pop("seed", None)
         out = sample_tabsyn(
             self.state,
             n_samples=n_samples,
             return_df=return_df,
+            seed=seed,
         )
         if save_path is not None:
             if isinstance(out, pd.DataFrame):
@@ -255,6 +243,11 @@ class TabSyn(BaseModel):
                 "sigma_data": precond.sigma_data,
                 "num_steps": getattr(precond, "num_steps", 50),
                 "device": str(state.device),
+                "latent_mean": state.latent_mean,
+                "feature_names": state.feature_names,
+                "target_name": state.target_name,
+                "num_transformer": state.num_transformer,
+                "num_profile": state.num_profile,
             },
         }
         target = os.path.join(artifact_state_dir, self.ARTIFACT_STATE_FILES[0])
@@ -310,6 +303,11 @@ class TabSyn(BaseModel):
             denoise_fn=precond,
             device=device,
             train_rows=meta["train_rows"],
+            latent_mean=meta.get("latent_mean"),
+            feature_names=meta.get("feature_names"),
+            target_name=meta.get("target_name"),
+            num_transformer=meta.get("num_transformer"),
+            num_profile=meta.get("num_profile"),
         )
         instance.is_fitted = True
         return instance

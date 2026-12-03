@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ import pandas as pd
 # all torch-related code lives here so models.py only imports from utils.py
 import torch
 import torch.nn.functional as F
-from sklearn.preprocessing import LabelEncoder
+from sklearn.preprocessing import LabelEncoder, QuantileTransformer
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
@@ -58,6 +59,17 @@ class TabSynState:
     denoise_fn: nn.Module  # MLPDiffusion
     device: torch.device
     train_rows: int  # default sample count
+    latent_mean: np.ndarray | None = (
+        None  # mean of training latents; needed to undo normalisation when sampling
+    )
+    feature_names: list[str] | None = (
+        None  # real feature column names, in x_train.csv order
+    )
+    target_name: str | None = None  # real target column name, from y_train.csv header
+    num_transformer: Any = None  # fitted QuantileTransformer for numeric columns (None = old mean/std model)
+    num_profile: list[dict] | None = (
+        None  # per numeric column: min, max, decimals, is_int, allowed values
+    )
 
 
 # ===========
@@ -84,6 +96,54 @@ def _load_info(data_dir: str) -> dict[str, Any]:
             return json.load(f)
     # minimal default if missing
     return {"task_type": "binclass", "n_classes": None}
+
+
+def _read_real_column_names(data_dir: str) -> tuple[list[str] | None, str | None]:
+    feature_names, target_name = None, None  # defaults if CSVs are absent
+    x_path = os.path.join(
+        data_dir, "x_train.csv"
+    )  # header-only file written by runner.py
+    y_path = os.path.join(data_dir, "y_train.csv")
+    if os.path.exists(x_path):
+        feature_names = pd.read_csv(
+            x_path, nrows=0
+        ).columns.tolist()  # nrows=0 reads only the header
+    if os.path.exists(y_path):
+        target_name = str(
+            pd.read_csv(y_path, nrows=0).columns[0]
+        )  # first (only) column = target
+    return feature_names, target_name
+
+
+def _real_column_mapping(state) -> dict[str, str] | None:
+    names = state.feature_names  # real feature names in CSV order
+    info = state.info
+    if not names or "num_col_idx" not in info or "cat_col_idx" not in info:
+        return None  # not enough metadata -> keep generic names
+    target = state.target_name or "target"  # fallback name if y_train.csv missing
+    num_idx = sorted(
+        int(i) for i in info["num_col_idx"]
+    )  # sorted = same order prepare_npy used for X_num
+    cat_idx = sorted(
+        int(i) for i in info["cat_col_idx"]
+    )  # sorted = same order as X_cat
+    if info.get("task_type") == "regression":
+        internal_num = [target] + [
+            names[i] for i in num_idx
+        ]  # _concat_xy put y FIRST in the numeric block
+        internal_cat = [names[i] for i in cat_idx]
+    else:
+        internal_num = [names[i] for i in num_idx]
+        internal_cat = [target] + [
+            names[i] for i in cat_idx
+        ]  # _concat_xy put y FIRST in the categorical block
+    if len(internal_num) != state.n_num or len(internal_cat) != len(state.cat_sizes):
+        return None  # metadata disagrees with the model -> don't guess
+    mapping = {f"num_{i}": n for i, n in enumerate(internal_num)}  # num_0 -> 'age', ...
+    mapping.update(
+        {f"cat_{j}": n for j, n in enumerate(internal_cat)}
+    )  # cat_0 -> target, ...
+    return mapping
 
 
 def _load_split_arrays(
@@ -155,6 +215,82 @@ def _inverse_numeric(
     if mean is None or std is None:
         return X_num
     return X_num * std + mean
+
+
+_SNAP_MAX_UNIQUE = 256  # columns with this many distinct values or fewer only produce values seen in training
+
+
+def _fit_numeric_transformer(
+    X_num: np.ndarray | None, seed: int
+) -> QuantileTransformer | None:
+    if X_num is None or X_num.shape[1] == 0:
+        return None  # no numeric columns (e.g. Car, Nursery)
+    n_quantiles = max(
+        min(X_num.shape[0] // 30, 1000), 10
+    )  # same rule as the official TabSyn/TabDDPM code
+    qt = QuantileTransformer(
+        output_distribution="normal",  # every column becomes roughly N(0, 1)
+        n_quantiles=n_quantiles,
+        subsample=int(1e9),  # use all rows, no random subsampling
+        random_state=seed,  # reproducible
+    )
+    qt.fit(X_num.astype(np.float64))
+    return qt
+
+
+def _fit_numeric_profile(X_num: np.ndarray | None) -> list[dict]:
+    if X_num is None:
+        return []
+    profile = []
+    for j in range(X_num.shape[1]):
+        col = np.round(
+            X_num[:, j].astype(np.float64), 6
+        )  # remove float noise like 37.0000000001
+        decimals = next(
+            (
+                d
+                for d in range(7)
+                if np.allclose(col, np.round(col, d), rtol=0, atol=1e-9)
+            ),
+            6,
+        )  # fewest decimals that reproduce every value
+        values = np.unique(col)  # sorted distinct values seen in training
+        profile.append(
+            {
+                "min": float(col.min()),  # smallest real value
+                "max": float(col.max()),  # largest real value
+                "decimals": int(decimals),  # 0 for whole numbers
+                "is_int": decimals == 0,  # True -> output as int64
+                "values": values
+                if len(values) <= _SNAP_MAX_UNIQUE
+                else None,  # keep list only if short
+            }
+        )
+    return profile
+
+
+def _apply_numeric_profile(X_num: np.ndarray, profile: list[dict]) -> np.ndarray:
+    X_out = X_num.astype(np.float64).copy()  # never change the caller's array
+    for j, p in enumerate(profile):
+        col = np.clip(
+            X_out[:, j], p["min"], p["max"]
+        )  # no negative fnlwgt, no hours below 1
+        values = p["values"]
+        if values is not None and len(values) == 1:
+            col = np.full_like(col, values[0])  # constant column
+        elif values is not None:
+            idx = np.clip(np.searchsorted(values, col), 1, len(values) - 1)
+            left, right = (
+                values[idx - 1],
+                values[idx],
+            )  # the seen values just below and above
+            col = np.where(
+                col - left <= right - col, left, right
+            )  # snap to the nearer one
+        else:
+            col = np.round(col, p["decimals"])  # many distinct values: just round
+        X_out[:, j] = col
+    return X_out
 
 
 def _cat_sizes(X_cat: np.ndarray | None) -> list[int]:
@@ -544,14 +680,22 @@ def _sample_precond(
 def _prepare_training_mats(
     data_dir: str,
     info: dict[str, Any],
-) -> tuple[np.ndarray, np.ndarray | None, np.ndarray, list[int]]:
+    seed: int = 42,
+):
     Xn_tr, Xc_tr, y_tr = _load_split_arrays(data_dir, "train")
     task_type = info.get("task_type", "binclass")
     Xn_tr, Xc_tr = _concat_xy(Xn_tr, Xc_tr, y_tr, task_type)
+    if Xn_tr is not None:
+        Xn_tr = Xn_tr.astype(np.float64)  # one dtype for the numeric block
 
-    # Fit numeric scaler
-    mean, std = _fit_numeric_scaler(Xn_tr)
-    Xn_tr_scaled = _transform_numeric(Xn_tr, mean, std)
+    # Learn realism rules from the RAW values, before any transform
+    num_profile = _fit_numeric_profile(Xn_tr)
+
+    # Quantile-normalise numerics (official TabSyn preprocessing) instead of mean/std
+    num_transformer = _fit_numeric_transformer(Xn_tr, seed)
+    Xn_tr_scaled = (
+        num_transformer.transform(Xn_tr) if num_transformer is not None else None
+    )
 
     # Encode categoricals to indices and collect sizes
     Xc_tr_idx, cat_encoders = _categorical_to_index(Xc_tr)
@@ -561,12 +705,12 @@ def _prepare_training_mats(
         Xn_tr_scaled
         if Xn_tr_scaled is not None
         else np.zeros((len(y_tr), 0), dtype=np.float32),
-        Xc_tr_idx if Xc_tr_idx is not None else None,
+        Xc_tr_idx,
         y_tr,
         sizes,
         cat_encoders,
-        mean,
-        std,
+        num_transformer,
+        num_profile,
     )
 
 
@@ -576,14 +720,38 @@ def _prepare_split_mats_for_eval(
     mean: np.ndarray | None,
     std: np.ndarray | None,
     split: str,
+    cat_encoders: list[LabelEncoder],
+    num_transformer: QuantileTransformer | None = None,
 ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray]:
     Xn, Xc, y = _load_split_arrays(data_dir, split)
     task_type = info.get("task_type", "binclass")
     Xn, Xc = _concat_xy(Xn, Xc, y, task_type)
-    Xn_scaled = _transform_numeric(Xn, mean, std) if Xn is not None else None
+    if Xn is None:
+        Xn_scaled = None
+    elif num_transformer is not None:
+        Xn_scaled = num_transformer.transform(
+            Xn.astype(np.float64)
+        )  # same transform as training
+    else:
+        Xn_scaled = _transform_numeric(Xn, mean, std)  # old models: mean/std
+
+    Xc_idx = None
+    if Xc is not None:
+        Xc_idx = np.zeros(Xc.shape, dtype=np.int64)
+        for j, le in enumerate(cat_encoders):
+            col = Xc[:, j].astype(str)
+            known = np.isin(col, le.classes_)
+            if not known.all():
+                print(
+                    f"[TabSyn] Warning: {(~known).sum()} unseen categories in "
+                    f"column {j} of '{split}'; mapped to '{le.classes_[0]}'."
+                )
+            col = np.where(known, col, le.classes_[0])
+            Xc_idx[:, j] = le.transform(col)
+
     return (
         Xn_scaled if Xn_scaled is not None else np.zeros((len(y), 0), dtype=np.float32),
-        _categorical_to_index(Xc)[0] if Xc is not None else None,
+        Xc_idx,
         y,
     )
 
@@ -620,9 +788,18 @@ def train_tabsyn(
     info = _load_info(data_dir)
 
     # ---- Load & prepare training mats
-    Xn_tr_np, Xc_tr_idx_np, y_tr, cat_sizes, cat_encoders, mean, std = (
-        _prepare_training_mats(data_dir, info)
-    )
+    (
+        Xn_tr_np,
+        Xc_tr_idx_np,
+        y_tr,
+        cat_sizes,
+        cat_encoders,
+        num_transformer,
+        num_profile,
+    ) = _prepare_training_mats(data_dir, info, seed=cfg.seed)
+    feature_names, target_name = _read_real_column_names(
+        data_dir
+    )  # remember real names for sample()
     n_num = Xn_tr_np.shape[1]
     token_dim = cfg.d_token
     column_order = list(range(n_num)) + list(
@@ -641,7 +818,6 @@ def train_tabsyn(
     tokenizer = _Tokenizer(n_num=n_num, cat_sizes=cat_sizes, d_token=token_dim).to(
         device
     )
-    E_tr = tokenizer(Xn_tr, Xc_tr)  # (B, M, d_token), M = n_num + n_cat
 
     # ---- Build trainable VAE encoder + decoder, train jointly
     encoder = _Encoder(d_token=token_dim).to(device)
@@ -715,12 +891,17 @@ def train_tabsyn(
     tokenizer.eval()
     encoder.eval()
     with torch.no_grad():
-        E_tr = tokenizer(Xn_tr, Xc_tr)
-        mu_tr, logsigma_tr = encoder(E_tr)
+        E_tr = tokenizer(Xn_tr, Xc_tr)  # (B, M, d_token) tokens for every training row
+        mu_tr, _ = encoder(E_tr)  # use the mean, not a sample, as the latent
         z_tr = mu_tr.reshape(
             mu_tr.shape[0], -1
-        )  # flatten (B, M, d_token) -> (B, M*d_token)
+        )  # flatten to (B, M*d_token) for the MLP denoiser
     in_dim = z_tr.shape[1]
+
+    latent_mean = z_tr.mean(0)  # per-dimension mean of the latent cloud
+    z_tr = (
+        z_tr - latent_mean
+    ) / 2  # centre + shrink, exactly like official TabSyn main.py
 
     # ---- Train diffusion denoiser on z
     denoise_backbone = MLPDiffusion(d_in=in_dim, dim_t=cfg.diffusion_hidden_dim).to(
@@ -739,8 +920,15 @@ def train_tabsyn(
     opt = torch.optim.Adam(
         precond.denoise_fn.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay
     )
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        opt,
+        mode="min",
+        factor=0.9,
+        patience=20,  # same scheduler the official TabSyn uses
+    )
 
-    best = float("inf")
+    best = float("inf")  # best epoch loss so far
+    best_state = copy.deepcopy(precond.state_dict())  # snapshot of the best weights
     patience = 0
     for epoch in range(cfg.diffusion_epochs):
         precond.train()
@@ -760,14 +948,20 @@ def train_tabsyn(
             count += z_b.size(0)
             pbar.set_postfix(loss=total / count)
 
-        avg = total / max(1, count)
+        avg = total / max(1, count)  # mean loss for this epoch
+        scheduler.step(avg)  # lower the LR when loss plateaus instead of quitting
         if avg < best:
             best = avg
             patience = 0
+            best_state = copy.deepcopy(
+                precond.state_dict()
+            )  # keep the best weights, not the last ones
         else:
             patience += 1
             if patience >= cfg.patience:
                 break
+
+    precond.load_state_dict(best_state)  # restore best weights before saving/sampling
 
     # ---- Assemble state
     state = TabSynState(
@@ -777,14 +971,19 @@ def train_tabsyn(
         cat_encoders=cat_encoders,
         token_dim=token_dim,
         column_order=column_order,
-        scaler_mean=mean,
-        scaler_std=std,
+        scaler_mean=None,
+        scaler_std=None,
         tokenizer_state=tokenizer.cpu().state_dict(),
         encoder_state=encoder.cpu().state_dict(),
         decoder_state=decoder.cpu().state_dict(),
         denoise_fn=precond.cpu(),  # keep full precond with backbone
         device=device,
         train_rows=z_tr.shape[0],
+        latent_mean=latent_mean.cpu().numpy(),  # store as numpy so it pickles cleanly
+        feature_names=feature_names,
+        target_name=target_name,
+        num_transformer=num_transformer,
+        num_profile=num_profile,
     )
 
     return state
@@ -817,7 +1016,13 @@ def evaluate_tabsyn(
     decoder = decoder.to(device)
 
     Xn, Xc, _ = _prepare_split_mats_for_eval(
-        data_dir, info, state.scaler_mean, state.scaler_std, split
+        data_dir,
+        info,
+        state.scaler_mean,
+        state.scaler_std,
+        split,
+        state.cat_encoders,
+        num_transformer=state.num_transformer,
     )
     Xn_t = torch.from_numpy(Xn).float().to(device) if state.n_num > 0 else None
     Xc_t = torch.from_numpy(Xc).long().to(device) if Xc is not None else None
@@ -874,8 +1079,13 @@ def sample_tabsyn(
     *,
     n_samples: int | None = None,
     return_df: bool = True,
+    seed: int | None = None,
 ) -> pd.DataFrame | np.ndarray:
     device = state.device
+
+    if seed is not None:
+        torch.manual_seed(seed)
+        np.random.seed(seed)
 
     denoise = state.denoise_fn.to(device).eval()
     decoder = _rebuild_decoder_from_state(state).to(device).eval()
@@ -890,6 +1100,10 @@ def sample_tabsyn(
             state.denoise_fn, "num_steps", 50
         )  # default to 50 if absent
         z_flat = _sample_precond(denoise, n, in_dim, num_steps=num_steps, device=device)
+        if state.latent_mean is not None:
+            z_flat = z_flat * 2 + torch.as_tensor(
+                state.latent_mean, dtype=z_flat.dtype, device=device
+            )
         z = z_flat.view(n, n_cols, state.token_dim)
         # decode
         pred_num, pred_cat_logits = decoder(z)
@@ -898,7 +1112,18 @@ def sample_tabsyn(
         Xn_hat = None
         if state.n_num > 0 and pred_num is not None:
             Xn_hat = pred_num.cpu().numpy()
-            Xn_hat = _inverse_numeric(Xn_hat, state.scaler_mean, state.scaler_std)
+            if state.num_transformer is not None:
+                Xn_hat = state.num_transformer.inverse_transform(
+                    Xn_hat
+                )  # normal scores -> real units
+            else:
+                Xn_hat = _inverse_numeric(
+                    Xn_hat, state.scaler_mean, state.scaler_std
+                )  # old models
+            if state.num_profile:
+                Xn_hat = _apply_numeric_profile(
+                    Xn_hat, state.num_profile
+                )  # clip, snap, round
 
         # categoricals argmax, then decode back to original string labels
         Xc_hat = None
@@ -923,27 +1148,25 @@ def sample_tabsyn(
         return np.concatenate([Xn_hat, Xc_hat], axis=1)
 
     # As DataFrame
-    cols: list[str] = []
-    if state.n_num > 0:
-        cols += [f"num_{i}" for i in range(state.n_num)]
-    cols += [f"cat_{i}" for i in range(len(state.cat_sizes))]
-    df = pd.DataFrame(
-        np.concatenate(
-            [
-                Xn_hat if Xn_hat is not None else np.zeros((n, 0)),
-                Xc_hat if Xc_hat is not None else np.zeros((n, 0)),
-            ],
-            axis=1,
-        ),
-        columns=cols,
-    )
+    # As DataFrame
+    data: dict[str, np.ndarray] = {}
+    profile = state.num_profile or []
+    for i in range(state.n_num):
+        if i < len(profile) and profile[i]["is_int"]:
+            data[f"num_{i}"] = Xn_hat[:, i].astype(
+                np.int64
+            )  # whole-number columns -> int64
+        else:
+            data[f"num_{i}"] = Xn_hat[:, i].astype(
+                np.float64
+            )  # decimal columns stay float
+    for j in range(len(state.cat_sizes)):
+        data[f"cat_{j}"] = Xc_hat[:, j]
+    df = pd.DataFrame(data)
 
-    idx_name = state.info.get("idx_name_mapping")
-    if isinstance(idx_name, dict):
-        idx_name = {int(k): v for k, v in idx_name.items()}
-        new_names = []
-        for i, c in enumerate(cols):
-            new_names.append(idx_name.get(i, c))
-        df.columns = new_names
+    mapping = _real_column_mapping(state)
+    if mapping is not None:
+        df = df.rename(columns=mapping)
+        df = df[state.feature_names + [state.target_name or "target"]]
 
     return df

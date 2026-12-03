@@ -32,8 +32,8 @@ def prepare_npy_for_tabsyn(
 
     x_train_df = pd.read_csv(os.path.join(split_dir, "x_train.csv"))
     all_cols = list(x_train_df.columns)
-    num_idx = [all_cols.index(c) for c in continuous_cols if c in all_cols]
-    cat_idx = [all_cols.index(c) for c in categorical_cols if c in all_cols]
+    num_idx = sorted(all_cols.index(c) for c in continuous_cols if c in all_cols)
+    cat_idx = sorted(all_cols.index(c) for c in categorical_cols if c in all_cols)
 
     y_train_df = pd.read_csv(os.path.join(split_dir, "y_train.csv"))
     n_classes = y_train_df.iloc[:, 0].nunique()

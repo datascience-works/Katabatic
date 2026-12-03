@@ -29,20 +29,21 @@ print("\n" + "=" * 60)
 print("STEP 3 : Train TabSyn")
 print("=" * 60)
 model = TabSyn()
-model.train(paths["split_dir"], paths["synthetic_dir"])
+model.train(paths["split_dir"], synthetic_dir=paths["synthetic_dir"])
 print("\nTabSyn training complete.")
 
 print("\n" + "=" * 60)
 print("STEP 4 : Generate synthetic data")
 print("=" * 60)
 synthetic_df = model.sample(len(train_df))
-print("SYNTH COLUMNS (before rename):", synthetic_df.columns.tolist())
+print("SYNTH COLUMNS (from model):", synthetic_df.columns.tolist())
 
-# Target was moved to FIRST categorical position by _concat_xy in utils.py,
-# so rename must put target_col first, then reorder to match train_df.
-synthetic_df.columns = [target_col] + list(train_df.columns[:-1])
+# sample() now returns real column names (target included), so only reorder.
+missing = [c for c in train_df.columns if c not in synthetic_df.columns]
+if missing:
+    raise ValueError(f"TabSyn output is missing real columns: {missing}")
 synthetic_df = synthetic_df[train_df.columns.tolist()]
-print("SYNTH COLUMNS (after rename):", synthetic_df.columns.tolist())
+print("SYNTH COLUMNS (after reorder):", synthetic_df.columns.tolist())
 
 print(synthetic_df.head(10))
 print("Synthetic label distribution:")

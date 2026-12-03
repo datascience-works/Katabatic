@@ -63,6 +63,7 @@ Both stages use early stopping via `patience`. Testing found that longer trainin
 | `lr` | 1e-3 | Not tuned |
 | `weight_decay` | 0.0 | Not tuned |
 | `patience` | 20 | Testing showed 500 significantly improves results when combined with more diffusion_epochs |
+| `seed : int` |  42||
 
 **Default configuration (Car dataset, matches paper's reported hyperparameters):**
 ```python
@@ -113,9 +114,10 @@ numeric columns and cross entropy for categorical columns), not accuracy or F1; 
 
 ## Limitations
 
-- Architecture is a reimplementation based on the paper's description.
-- Mode collapse can occur under short training; resolved in testing by increasing diffusion_epochs and patience closer to the paper's regime, not yet confirmed whether the defaults should simply change to reflect this
-- Only validated on the Car dataset with this rebuilt architecture.
+- The model expects .npy files plus info.json, so prepare_npy.py has to be run first and can't be skipped.
+- Relationships between columns aren't guaranteed. About 17% of your Adult rows pair an education with the wrong education-num
+- There are no domain rules. Combinations like relationship = Husband with sex = Female can still appear, because nothing enforces logical constraints (constraints=None in all the benchmark scripts).
+- There's no early stopping or best-weight restore for the VAE stage, only for diffusion.
 
 ## Installation
 ```bash
@@ -143,17 +145,66 @@ X_synth, y_synth = model.sample(1000)
 
 #### Car Dataset (default configuration, matching paper's hyperparameters)
 
-Composite score: 0.8172
+Composite score: 0.8558
 
 Dimension scores:
-- fidelity       0.9553
-- utility        0.9240
-- diversity      0.9983
-- privacy        0.4530
-- consistency    0.8716
-- stability      not available, shared pipeline bug prevents this from running
+- fidelity       0.9459
+- utility        0.8930
+- diversity      0.9951
+- privacy        0.4554
+- consistency    0.9052
+- stability      0.9700
+
+#### adult Dataset (default configuration, matching paper's hyperparameters)
+
+Composite score: 0.9172
+
+Dimension scores:
+- fidelity       0.9695
+- utility        0.9803
+- diversity      0.9043
+- privacy        0.7922
+- consistency    0.7559
+- stability      0.9565
+
+#### magic Dataset (default configuration, matching paper's hyperparameters)
+
+Composite score: 0.8886
+
+Dimension scores:
+- fidelity       0.9769
+- utility        0.9733
+- diversity      0.8639
+- privacy        0.5750
+- consistency    0.8200
+- stability      0.9815
+
+#### shuttle Dataset (default configuration, matching paper's hyperparameters)
+
+Composite score: 0.8973
+
+Dimension scores:
+- fidelity       0.9682
+- utility        0.9947
+- diversity      0.9488
+- privacy        0.6501
+- consistency    0.6571
+- stability      0.9790
+
+#### Nursery Dataset (default configuration, matching paper's hyperparameters)
+
+Composite score: 0.8507
+
+Dimension scores:
+- fidelity       0.9730
+- utility        0.9044
+- diversity      0.9991
+- privacy        0.4647
+- consistency    0.7167
+- stability      0.9915
+
 
 Note: previous results using the old, simplified architecture (frozen encoder, tuned hyperparameters) are no longer current and have been removed.
 
 ## Model Performance Benchmarks Results
-Training and inference timing not yet measured for this model.Diffusion training typically stops early via early stopping, usually well under 100 epochs on the datasets tested so far.
+Training and inference timing not yet measured for this model.Diffusion training typically stops early via early stopping, usually well under 500 epochs on the datasets tested so far.
