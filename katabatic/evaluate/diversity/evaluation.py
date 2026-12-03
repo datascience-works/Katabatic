@@ -1,9 +1,13 @@
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy.stats import wasserstein_distance
 
 from katabatic.evaluate.base_evaluation import Evaluation
 from katabatic.utils.column_types import get_column_types
+
+logger = logging.getLogger(__name__)
 
 
 class DiversityEvaluation(Evaluation):
@@ -62,8 +66,8 @@ class DiversityEvaluation(Evaluation):
             self.categorical_cols, self.continuous_cols = get_column_types(
                 self.real_data, exclude_last=False
             )
-            print(
-                "[WARNING] categorical_cols and continuous_cols were not provided. "
+            logger.warning(
+                "categorical_cols and continuous_cols were not provided. "
                 "Auto-detecting from dtypes — integer-encoded categorical columns will be "
                 "misclassified as continuous. Pass column types explicitly for accurate results."
             )
@@ -235,22 +239,23 @@ class DiversityEvaluation(Evaluation):
         return np.array(distances)
 
     def _print_summary(self, results):
-        print("\n=== Diversity Evaluation ===")
-        print(f"Overall diversity score: {results['diversity_score']:.4f}")
+        logger.info("=== Diversity Evaluation ===")
+        logger.info("Overall diversity score: %.4f", results["diversity_score"])
 
         if results["category_coverage"]:
-            print("\nCategory Coverage (% of real categories in synth)")
+            logger.info("Category Coverage (% of real categories in synth)")
             for col, val in results["category_coverage"].items():
                 tag = "  avg" if col == "avg" else f"  {col}"
-                print(f"{tag:<32} {val * 100:.1f}%")
+                logger.info("%-32s %.1f%%", tag, val * 100)
 
         if results["bin_coverage"]:
-            print(f"\nBin Coverage ({self.n_bins} bins, % bins hit by synth)")
+            logger.info("Bin Coverage (%d bins, %% bins hit by synth)", self.n_bins)
             for col, val in results["bin_coverage"].items():
                 tag = "  avg" if col == "avg" else f"  {col}"
-                print(f"{tag:<32} {val * 100:.1f}%")
+                logger.info("%-32s %.1f%%", tag, val * 100)
 
         if results["gower_similarity"] is not None:
-            print(
-                f"\nGower distance distribution similarity: {results['gower_similarity']:.4f}"
+            logger.info(
+                "Gower distance distribution similarity: %.4f",
+                results["gower_similarity"],
             )

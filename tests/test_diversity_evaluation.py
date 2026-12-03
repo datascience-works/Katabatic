@@ -85,13 +85,13 @@ def test_no_columns_at_all_scores_zero():
     assert results["diversity_score"] == 0.0
 
 
-def test_auto_detect_column_types_when_not_provided(capsys):
+def test_auto_detect_column_types_when_not_provided(caplog):
     real = pd.DataFrame({"cat": ["a", "b"] * 5, "num": range(10)})
     synth = real.copy()
-    ev = DiversityEvaluation(real, synth)
+    with caplog.at_level("WARNING", logger="katabatic.evaluate.diversity.evaluation"):
+        ev = DiversityEvaluation(real, synth)
 
-    captured = capsys.readouterr()
-    assert "auto-detect" in captured.out.lower() or "WARNING" in captured.out
+    assert "auto-detect" in caplog.text.lower() or "WARNING" in caplog.text
     results = ev.evaluate()
     assert results["diversity_score"] is not None
 
@@ -153,14 +153,14 @@ def test_gower_similarity_respects_sample_size():
     assert 0.0 <= sim <= 1.0
 
 
-def test_print_summary_runs_without_error(mixed_data, capsys):
+def test_print_summary_runs_without_error(mixed_data, caplog):
     real, synth = mixed_data
     ev = DiversityEvaluation(
         real, synth, categorical_cols=["cat"], continuous_cols=["num"]
     )
-    ev.evaluate()
-    captured = capsys.readouterr()
-    assert "Diversity Evaluation" in captured.out
-    assert "Category Coverage" in captured.out
-    assert "Bin Coverage" in captured.out
-    assert "Gower distance distribution similarity" in captured.out
+    with caplog.at_level("INFO", logger="katabatic.evaluate.diversity.evaluation"):
+        ev.evaluate()
+    assert "Diversity Evaluation" in caplog.text
+    assert "Category Coverage" in caplog.text
+    assert "Bin Coverage" in caplog.text
+    assert "Gower distance distribution similarity" in caplog.text
