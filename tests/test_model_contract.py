@@ -117,7 +117,9 @@ def test_contract_passes_on_fixed_arf_joint_label_code():
     fixed_arf_synthetic = arf_engine.forge(n=len(df))
 
     assert fixed_arf_synthetic.columns.tolist() == df.columns.tolist()
-    assert_label_depends_on_features(df, fixed_arf_synthetic, model_name="fixed_joint_arf")
+    assert_label_depends_on_features(
+        df, fixed_arf_synthetic, model_name="fixed_joint_arf"
+    )
 
 
 def _build_tabebm() -> Any:
@@ -131,7 +133,14 @@ def _build_tabebm() -> Any:
 
 # (model_key, module_path, class_name, init_kwargs_or_factory, checks_label_dependence, required_pkg)
 CONTRACT_MODELS: list[tuple[str, str, str, Any, bool, str | None]] = [
-    ("arf", "katabatic.models.arf.models", "ARFModel", {"verbose": False, "seed": 42}, True, None),
+    (
+        "arf",
+        "katabatic.models.arf.models",
+        "ARFModel",
+        {"verbose": False, "seed": 42},
+        True,
+        None,
+    ),
     (
         "ctgan_numpy",
         "katabatic.models.ctgan.models",
@@ -148,13 +157,55 @@ CONTRACT_MODELS: list[tuple[str, str, str, Any, bool, str | None]] = [
         True,
         None,
     ),
-    ("histogram", "katabatic.models.histogram.models", "HistogramModel", {"random_state": 42}, False, None),
+    (
+        "histogram",
+        "katabatic.models.histogram.models",
+        "HistogramModel",
+        {"random_state": 42},
+        False,
+        None,
+    ),
     ("kde", "katabatic.models.kde.models", "KDESynthesizer", {"seed": 42}, True, None),
-    ("naivebayes", "katabatic.models.naivebayes.models", "NaiveBayesModel", {"seed": 42}, True, None),
-    ("privtree", "katabatic.models.privtree.models", "PrivTreeModel", {"epsilon": 5.0, "random_state": 42}, True, None),
-    ("smote", "katabatic.models.smote.models", "SMOTEModel", {"random_state": 42}, True, "imblearn"),
-    ("tabebm", "katabatic.experimental.models.tabebm.models", "TabEBMModel", _build_tabebm, True, None),
-    ("tabkde", "katabatic.models.tabkde.models", "TabKDEModel", {"random_state": 42}, True, None),
+    (
+        "naivebayes",
+        "katabatic.models.naivebayes.models",
+        "NaiveBayesModel",
+        {"seed": 42},
+        True,
+        None,
+    ),
+    (
+        "privtree",
+        "katabatic.models.privtree.models",
+        "PrivTreeModel",
+        {"epsilon": 5.0, "random_state": 42},
+        True,
+        None,
+    ),
+    (
+        "smote",
+        "katabatic.models.smote.models",
+        "SMOTEModel",
+        {"random_state": 42},
+        True,
+        "imblearn",
+    ),
+    (
+        "tabebm",
+        "katabatic.experimental.models.tabebm.models",
+        "TabEBMModel",
+        _build_tabebm,
+        True,
+        None,
+    ),
+    (
+        "tabkde",
+        "katabatic.models.tabkde.models",
+        "TabKDEModel",
+        {"random_state": 42},
+        True,
+        None,
+    ),
 ]
 
 
@@ -219,16 +270,28 @@ def test_every_model_writes_matching_columns(
         assert x_synth.columns.tolist() == ["age", "hours"], (
             f"{model_key} x_synth columns {x_synth.columns.tolist()} != ['age', 'hours']"
         )
-        assert y_synth.shape[1] == 1, f"{model_key} y_synth must have exactly 1 target column"
-        assert len(x_synth) == len(df), f"{model_key} x_synth row count {len(x_synth)} != {len(df)}"
-        assert len(y_synth) == len(df), f"{model_key} y_synth row count {len(y_synth)} != {len(df)}"
-        assert not x_synth.isna().any().any(), f"{model_key} produced NaN values in x_synth"
-        assert not y_synth.isna().any().any(), f"{model_key} produced NaN values in y_synth"
+        assert y_synth.shape[1] == 1, (
+            f"{model_key} y_synth must have exactly 1 target column"
+        )
+        assert len(x_synth) == len(df), (
+            f"{model_key} x_synth row count {len(x_synth)} != {len(df)}"
+        )
+        assert len(y_synth) == len(df), (
+            f"{model_key} y_synth row count {len(y_synth)} != {len(df)}"
+        )
+        assert not x_synth.isna().any().any(), (
+            f"{model_key} produced NaN values in x_synth"
+        )
+        assert not y_synth.isna().any().any(), (
+            f"{model_key} produced NaN values in y_synth"
+        )
     else:
         # DataFrame-only experimental models (e.g. GMMModel) expose fit(df) + sample(n).
         model.fit(df)
         full_sample = model.sample(len(df))
-        assert isinstance(full_sample, pd.DataFrame), f"{model_key}.sample() must return a DataFrame"
+        assert isinstance(full_sample, pd.DataFrame), (
+            f"{model_key}.sample() must return a DataFrame"
+        )
         assert full_sample.columns.tolist() == ["age", "hours", "class"], (
             f"{model_key} columns {full_sample.columns.tolist()} != ['age', 'hours', 'class']"
         )
@@ -236,7 +299,9 @@ def test_every_model_writes_matching_columns(
         assert not full_sample.isna().any().any(), f"{model_key} produced NaN values"
 
     sampled = model.sample(100)
-    assert isinstance(sampled, pd.DataFrame), f"{model_key}.sample() must return a DataFrame"
+    assert isinstance(sampled, pd.DataFrame), (
+        f"{model_key}.sample() must return a DataFrame"
+    )
     assert len(sampled) == 100
     assert sampled.columns.tolist()[:2] == ["age", "hours"]
 

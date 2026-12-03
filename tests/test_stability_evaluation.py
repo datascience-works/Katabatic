@@ -182,7 +182,9 @@ def test_same_seed_inconsistency_is_flagged(real_data):
     results = ev.evaluate()
 
     assert results["same_seed_reproducible"] is False
-    assert any("Seed 7 produced different synthetic data" in w for w in results["warnings"])
+    assert any(
+        "Seed 7 produced different synthetic data" in w for w in results["warnings"]
+    )
 
 
 def test_unseeded_model_falls_back_and_makes_failure_visible(real_data, capsys):

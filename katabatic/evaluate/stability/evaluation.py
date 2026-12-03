@@ -46,7 +46,11 @@ class StabilityEvaluation(Evaluation):
         categorical_cols: list = None,
         continuous_cols: list = None,
     ):
-        if real_data is None or not isinstance(real_data, pd.DataFrame) or real_data.empty:
+        if (
+            real_data is None
+            or not isinstance(real_data, pd.DataFrame)
+            or real_data.empty
+        ):
             raise ValueError("real_data must be a non-empty pandas DataFrame.")
 
         if n_runs is None or n_runs < 1:
@@ -91,7 +95,9 @@ class StabilityEvaluation(Evaluation):
                 print(
                     f"  [Stability] WARNING: sample() returned None for seed={seed}, skipping run."
                 )
-                if not any(f["seed"] == seed and f["run"] == i + 1 for f in self.failed_runs):
+                if not any(
+                    f["seed"] == seed and f["run"] == i + 1 for f in self.failed_runs
+                ):
                     self.failed_runs.append(
                         {
                             "run": i + 1,
@@ -113,11 +119,11 @@ class StabilityEvaluation(Evaluation):
                 if same_seed_reproducible is None:
                     same_seed_reproducible = matches_prev
                 else:
-                    same_seed_reproducible = bool(same_seed_reproducible and matches_prev)
-                if not matches_prev:
-                    warn_msg = (
-                        f"Seed {seed} produced different synthetic data across repeated runs."
+                    same_seed_reproducible = bool(
+                        same_seed_reproducible and matches_prev
                     )
+                if not matches_prev:
+                    warn_msg = f"Seed {seed} produced different synthetic data across repeated runs."
                     print(f"  [Stability] WARNING: {warn_msg}")
                     if warn_msg not in self.warnings:
                         self.warnings.append(warn_msg)
@@ -158,9 +164,7 @@ class StabilityEvaluation(Evaluation):
             }
 
         if len(run_details) == 1:
-            single_warn = (
-                "Only 1 sampling run completed; multi-seed variance cannot be estimated."
-            )
+            single_warn = "Only 1 sampling run completed; multi-seed variance cannot be estimated."
             if single_warn not in self.warnings:
                 self.warnings.append(single_warn)
 

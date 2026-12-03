@@ -127,10 +127,7 @@ def check_readme_text(
     missing: list[str] = []
 
     for section_key, keywords in sections.items():
-        matched = any(
-            any(kw in h for kw in keywords)
-            for h in headings
-        )
+        matched = any(any(kw in h for kw in keywords) for h in headings)
         if matched:
             present.append(section_key)
         else:
