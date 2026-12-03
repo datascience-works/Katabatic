@@ -66,7 +66,41 @@ class ConsistencyEvaluation(Evaluation):
         self.constraints = constraints or {}
         self.n_folds = n_folds
 
+    def _validate_inputs(self) -> None:
+        """Raise a clear ValueError for inputs that cannot be evaluated.
+
+        The pipeline records the error, leaves consistency out of the composite
+        and keeps running the other dimensions.
+        """
+        if len(self.real_data) == 0:
+            raise ValueError("Consistency: real data is empty.")
+        if len(self.synthetic_data) == 0:
+            raise ValueError("Consistency: synthetic data is empty.")
+        for name, frame in (
+            ("real", self.real_data),
+            ("synthetic", self.synthetic_data),
+        ):
+            if self.target_col not in frame.columns:
+                raise ValueError(
+                    f"Consistency: target column '{self.target_col}' is missing "
+                    f"from the {name} data."
+                )
+            if frame[self.target_col].isna().any():
+                raise ValueError(
+                    f"Consistency: target column '{self.target_col}' of the {name} "
+                    "data contains missing values."
+                )
+        missing = [
+            c for c in self.real_data.columns if c not in self.synthetic_data.columns
+        ]
+        if missing:
+            raise ValueError(
+                "Consistency: synthetic data is missing columns of the real data: "
+                f"{missing}."
+            )
+
     def evaluate(self) -> dict:
+        self._validate_inputs()
         discriminator_acc = self._compute_discriminator()
         constraint_results = self._compute_constraint_violations()
         spearman_score = self._compute_feature_importance_spearman()

@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Integer-valued columns in synthetic data are rounded and clipped to the training range for every model before evaluation.
 
 ### Fixed
+- Diversity category coverage compares values type-neutrally (13, 13.0 and "13" match), fixing a 0.0 coverage for integer columns returned as another type (adult/ctgan, adult/tabebm `education-num`).
+- Diversity: Gower distances are now capped at 1 per continuous column, so synthetic values outside the real range can no longer push a distance above 1 (deliverable S3).
+- Consistency: empty data, a missing or incomplete target column, missing target values and columns missing from the synthetic data now raise a clear error instead of failing inside the classifier; the pipeline records it and leaves consistency out of the composite (deliverable S2).
 - TabDDPM benchmark scripts trained for too few steps (2,000); they now use `TABDDPM_STEPS = 10000`.
 - CTGAN received too few generator steps on small tables; benchmark scripts now pass `min_total_steps=MIN_GENERATOR_STEPS` (6,000).
 - FairTabDiffusion was undertrained on car (about 500 steps); its car script now trains for at least `MIN_GENERATOR_STEPS` steps through `epochs_for_steps` (car utility 0.44 to 0.70).
