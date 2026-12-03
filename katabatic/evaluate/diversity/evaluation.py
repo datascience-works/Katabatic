@@ -28,7 +28,8 @@ class DiversityEvaluation(Evaluation):
       the real data.
 
     Gower distance handles mixed-type data correctly:
-      - Continuous columns: normalised absolute difference |x-y| / range
+      - Continuous columns: normalised absolute difference |x-y| / range,
+        capped at 1 so values outside the real range keep distances in [0, 1]
       - Categorical columns: 0 if equal, 1 if different
 
     diversity_score is the mean of the three component scores.
@@ -104,6 +105,20 @@ class DiversityEvaluation(Evaluation):
         self._print_summary(results)
         return results
 
+    @staticmethod
+    def _category_keys(series) -> set:
+        """Type-neutral category values: 13, 13.0 and "13" all compare equal."""
+        keys = set()
+        for v in series.dropna().unique():
+            try:
+                num = float(v)
+            except (TypeError, ValueError, OverflowError):
+                num = float("nan")
+            # NaN never equals itself and inf/nan strings are labels, not
+            # numbers, so anything non-finite stays as exact text.
+            keys.add(num if np.isfinite(num) else str(v))
+        return keys
+
     def _compute_category_coverage(self) -> dict:
         if not self.categorical_cols:
             return {}
@@ -112,8 +127,8 @@ class DiversityEvaluation(Evaluation):
         for col in self.categorical_cols:
             if col not in self.synthetic_data.columns:
                 continue
-            real_cats = set(self.real_data[col].dropna().unique())
-            synth_cats = set(self.synthetic_data[col].dropna().unique())
+            real_cats = self._category_keys(self.real_data[col])
+            synth_cats = self._category_keys(self.synthetic_data[col])
             if not real_cats:
                 continue
             coverage = len(real_cats & synth_cats) / len(real_cats)
@@ -221,9 +236,15 @@ class DiversityEvaluation(Evaluation):
                 d = 0.0
 
                 # Continuous: normalised absolute difference
+                # Capped at 1 per column: a synthetic value outside the real range
+                # would otherwise give a term above 1 and a distance above 1.
                 if cont_cols:
                     d += float(
-                        np.sum(np.abs(cont_data[i] - cont_data[j]) / cont_ranges)
+                        np.sum(
+                            np.minimum(
+                                np.abs(cont_data[i] - cont_data[j]) / cont_ranges, 1.0
+                            )
+                        )
                     )
 
                 # Categorical: indicator (0 = same, 1 = different)

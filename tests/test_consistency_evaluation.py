@@ -173,3 +173,49 @@ def test_print_summary_no_constraints_message(capsys):
     ev.evaluate()
     captured = capsys.readouterr()
     assert "No constraints defined" in captured.out
+
+
+def _validate(real, synth, target="label"):
+    ConsistencyEvaluation(real, synth, target_col=target, n_folds=2).evaluate()
+
+
+def test_empty_synthetic_data_raises_a_clear_error():
+    with pytest.raises(ValueError, match="synthetic data is empty"):
+        _validate(_frame(seed=1), _frame(seed=2).iloc[0:0])
+
+
+def test_empty_real_data_raises_a_clear_error():
+    with pytest.raises(ValueError, match="real data is empty"):
+        _validate(_frame(seed=1).iloc[0:0], _frame(seed=2))
+
+
+def test_missing_target_column_raises_for_either_side():
+    real, synth = _frame(seed=1), _frame(seed=2)
+    with pytest.raises(ValueError, match="missing from the synthetic data"):
+        _validate(real, synth.drop(columns=["label"]))
+    with pytest.raises(ValueError, match="missing from the real data"):
+        _validate(real.drop(columns=["label"]), synth)
+
+
+def test_schema_mismatch_names_the_missing_columns():
+    real, synth = _frame(seed=1), _frame(seed=2)
+    with pytest.raises(ValueError, match=r"missing columns.*\['cat'\]"):
+        _validate(real, synth.drop(columns=["cat"]))
+
+
+def test_missing_target_values_raise():
+    real, synth = _frame(seed=1), _frame(seed=2)
+    synth["label"] = synth["label"].astype(float)
+    synth.loc[0, "label"] = np.nan
+    with pytest.raises(ValueError, match="contains missing values"):
+        _validate(real, synth)
+
+
+def test_missing_feature_values_are_scored_not_rejected():
+    real, synth = _frame(seed=1), _frame(seed=2)
+    synth.loc[[0, 1, 2], "num"] = np.nan
+    synth.loc[[3, 4], "cat"] = np.nan
+    results = ConsistencyEvaluation(
+        real, synth, target_col="label", n_folds=2
+    ).evaluate()
+    assert 0.0 <= results["consistency_score"] <= 1.0
