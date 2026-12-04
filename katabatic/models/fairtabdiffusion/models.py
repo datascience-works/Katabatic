@@ -33,6 +33,7 @@ contract (``train``, ``evaluate``, ``sample``) defined in
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import TYPE_CHECKING
 
@@ -53,6 +54,8 @@ from .utils import (
 if TYPE_CHECKING:
     from katabatic.artifacts.base import ArtifactStore
     from katabatic.artifacts.refs import ModelRef
+
+logger = logging.getLogger(__name__)
 
 
 def _try_import(module: str):
@@ -308,7 +311,7 @@ class FairTabDiffusion(BaseModel):
                 os.path.join(synthetic_dir, "metadata.json"), "w", encoding="utf-8"
             ) as f:
                 json.dump(meta, f, indent=2)
-            print(f"[FairTabDiffusion] Synthetic data saved to {synthetic_dir}")
+            logger.info("Synthetic data saved to %s", synthetic_dir)
 
         self._maybe_save_artifact_state(artifact_state_dir)
         return self
