@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 import pandas as pd
 import sklearn.base as skbase
@@ -13,6 +15,8 @@ from sklearn.svm import LinearSVC
 from sklearn.tree import DecisionTreeClassifier
 
 from katabatic.evaluate.base_evaluation import Evaluation
+
+logger = logging.getLogger(__name__)
 
 
 def _make_classifiers():
@@ -220,7 +224,7 @@ class UtilityEvaluation(Evaluation):
                 y_prob = clf.predict_proba(X)[:, 1]
                 metrics["auc"] = roc_auc_score(y, y_prob)
             except Exception as e:
-                print(f"  [WARNING] AUC could not be computed: {e}")
+                logger.warning("AUC could not be computed: %s", e)
         return metrics
 
     def _aggregate(self, fold_metrics):
@@ -254,15 +258,22 @@ class UtilityEvaluation(Evaluation):
         return max(0.0, min(1.0, 1.0 - avg_delta))
 
     def _print_summary(self, results):
-        print("\n=== Utility Evaluation ===")
-        print(f"Overall utility score: {results['utility_score']:.4f}")
-        print(
-            f"\n{'Classifier':<12} {'Metric':<10} {'TSTR mean':<12} {'TRTR mean':<12} {'Delta':<8}"
+        logger.info("=== Utility Evaluation ===")
+        logger.info("Overall utility score: %.4f", results["utility_score"])
+        logger.info(
+            "%-12s %-10s %-12s %-12s %-8s",
+            "Classifier",
+            "Metric",
+            "TSTR mean",
+            "TRTR mean",
+            "Delta",
         )
-        print("-" * 56)
+        logger.info("-" * 56)
         for clf in results["tstr"]:
             for metric in results["tstr"][clf]:
                 tstr_m = results["tstr"][clf][metric]["mean"]
                 trtr_m = results["trtr"][clf][metric]["mean"]
                 d = results["delta"][clf].get(metric, "-")
-                print(f"{clf:<12} {metric:<10} {tstr_m:<12.4f} {trtr_m:<12.4f} {d}")
+                logger.info(
+                    "%-12s %-10s %-12.4f %-12.4f %s", clf, metric, tstr_m, trtr_m, d
+                )
