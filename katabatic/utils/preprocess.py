@@ -1,8 +1,11 @@
+import logging
 import os
 
 import pandas as pd
 
 from katabatic.utils.column_types import is_numerical
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "fill_categorical_nulls",
@@ -31,14 +34,14 @@ def process_numerical_columns(df: pd.DataFrame) -> pd.DataFrame:
 
             unique_vals = col_data.nunique(dropna=True)
             if unique_vals <= 1:
-                print(f"[!] Dropping column '{col}' — constant or all NaN")
+                logger.warning("Dropping column '%s' — constant or all NaN", col)
                 df_copy.drop(columns=[col], inplace=True)
                 continue
 
             df_copy[col] = col_data
 
         except Exception as e:
-            print(f"Error processing column '{col}': {e}")
+            logger.error("Error processing column '%s': %s", col, e)
             continue
 
     return df_copy
@@ -78,7 +81,7 @@ def preprocess_dataset(
     target_col : str, optional
         Name of the target column. Falls back to the last column if omitted.
     """
-    print(f"Preprocessing: {file_path}")
+    logger.info("Preprocessing: %s", file_path)
     df = load_and_clean_data(file_path)
 
     if target_col is not None:
@@ -104,7 +107,7 @@ def preprocess_dataset(
     if parent_dir:
         os.makedirs(parent_dir, exist_ok=True)
     df_processed.to_csv(output_path, index=False)
-    print(f"Saved preprocessed dataset to: {output_path}")
+    logger.info("Saved preprocessed dataset to: %s", output_path)
 
 
 preprocess_tabular = preprocess_dataset

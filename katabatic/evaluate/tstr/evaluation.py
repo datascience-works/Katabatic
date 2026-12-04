@@ -1,4 +1,5 @@
 import csv
+import logging
 import os
 import warnings
 from typing import Any
@@ -21,6 +22,8 @@ from katabatic.artifacts.base import ArtifactStore
 from katabatic.artifacts.ids import new_eval_id
 from katabatic.artifacts.refs import DatasetRef, EvaluationRef, ModelRef
 from katabatic.evaluate.base_evaluation import Evaluation
+
+logger = logging.getLogger(__name__)
 
 
 def load_data(synthetic_dir, real_test_dir):
@@ -191,11 +194,11 @@ class TSTREvaluation(Evaluation):
         else:
             self.save_results_to_csv(results, self.synthetic_dir)
 
-        print("\nTSTR Evaluation Results:")
+        logger.info("\nTSTR Evaluation Results:")
         for model_name, metrics in results.items():
-            print(f"\n{model_name}:")
+            logger.info("%s:", model_name)
             for metric_name, value in metrics.items():
-                print(f"{metric_name}: {value:.4f}")
+                logger.info("%s: %.4f", metric_name, value)
 
         return results
 
@@ -222,7 +225,7 @@ class TSTREvaluation(Evaluation):
             writer.writerow(["Model", "Metric", "Value"])
             writer.writerows(lines)
         store.sync(report_path)
-        print(f"\nResults saved to: {p}")
+        logger.info("Results saved to: %s", p)
 
     @staticmethod
     def save_results_to_csv(results, synthetic_dir):
@@ -241,4 +244,4 @@ class TSTREvaluation(Evaluation):
                 for metric_name, value in metrics.items():
                     writer.writerow([model_name, metric_name, round(value, 4)])
 
-        print(f"\nResults saved to: {output_path}")
+        logger.info("Results saved to: %s", output_path)

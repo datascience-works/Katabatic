@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 from typing import TYPE_CHECKING
@@ -10,6 +11,8 @@ import pandas as pd
 from katabatic.models.base_model import Model
 
 from .utils import get_column_distribution, sample_column
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from katabatic.artifacts.base import ArtifactStore
@@ -111,7 +114,7 @@ class HistogramModel(Model):
             os.path.join(synth_dir, "y_synth.csv"), index=False, header=True
         )
 
-        print(f"[Histogram] Synthetic data saved to: {synth_dir}")
+        logger.info("Synthetic data saved to: %s", synth_dir)
         self._maybe_save_artifact_state(artifact_state_dir)
         return self
 

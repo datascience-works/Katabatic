@@ -116,17 +116,17 @@ def test_serialisable_converts_numpy_types():
     assert isinstance(out["b"], float)
 
 
-def test_print_summary_runs_without_error(capsys):
+def test_print_summary_runs_without_error(caplog):
     report = EvaluationReport(_results(fidelity=0.8, utility=0.4))
-    report.print_summary()
-    captured = capsys.readouterr()
-    assert "COMPOSITE" in captured.out
-    assert "fidelity" in captured.out
+    with caplog.at_level("INFO", logger="katabatic.evaluate.report.composite"):
+        report.print_summary()
+    assert "COMPOSITE" in caplog.text
+    assert "fidelity" in caplog.text
 
 
-def test_print_summary_handles_zero_total_weight(capsys):
+def test_print_summary_handles_zero_total_weight(caplog):
     # dimension present with a weight of 0 -> total_weight branch (norm_w=0) exercised.
     report = EvaluationReport(_results(fidelity=0.8), weights={"fidelity": 0.0})
-    report.print_summary()
-    captured = capsys.readouterr()
-    assert "fidelity" in captured.out
+    with caplog.at_level("INFO", logger="katabatic.evaluate.report.composite"):
+        report.print_summary()
+    assert "fidelity" in caplog.text
