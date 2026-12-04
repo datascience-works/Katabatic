@@ -1,4 +1,5 @@
 import csv
+import logging
 from typing import Any
 
 import numpy as np
@@ -12,6 +13,8 @@ from katabatic.artifacts.ids import new_eval_id
 from katabatic.artifacts.refs import DatasetRef, EvaluationRef, ModelRef
 from katabatic.evaluate.base_evaluation import Evaluation
 from katabatic.utils.column_types import get_column_types
+
+logger = logging.getLogger(__name__)
 
 
 def _load_fidelity_data(
@@ -87,8 +90,8 @@ class FidelityEvaluation(Evaluation):
             self.categorical_cols, self.continuous_cols = get_column_types(
                 self.real_data, exclude_last=False
             )
-            print(
-                "[WARNING] categorical_cols and continuous_cols were not provided. "
+            logger.warning(
+                "categorical_cols and continuous_cols were not provided. "
                 "Auto-detecting from dtypes — integer-encoded categorical columns will be "
                 "misclassified as continuous. Pass column types explicitly for accurate results."
             )
@@ -260,7 +263,7 @@ class FidelityEvaluation(Evaluation):
             for metric, value in results["summary"].items():
                 writer.writerow([metric, value])
         store.sync(report_path)
-        print(f"\nResults saved to: {p}")
+        logger.info("Results saved to: %s", p)
 
     def _compute_jsd(self) -> dict:
         if not self.categorical_cols:
@@ -357,28 +360,36 @@ class FidelityEvaluation(Evaluation):
         return round(min(1.0, avg_diff / 2.0), 4)
 
     def _print_summary(self, results):
-        print("\n=== Fidelity Evaluation ===")
-        print(f"Overall fidelity score: {results['fidelity_score']:.4f}")
+        logger.info("=== Fidelity Evaluation ===")
+        logger.info("Overall fidelity score: %.4f", results["fidelity_score"])
 
         if results["categorical_jsd"]:
-            print(
-                f"\nCategorical JSD (lower = better)  ->  score: {results['categorical_score']:.4f}"
+            logger.info(
+                "Categorical JSD (lower = better)  ->  score: %.4f",
+                results["categorical_score"],
             )
             for col, val in results["categorical_jsd"].items():
                 if col != "avg":
-                    print(f"  {col:<30} JSD = {val:.4f}")
-            print(f"  {'avg':<30} JSD = {results['categorical_jsd']['avg']:.4f}")
+                    logger.info("  %-30s JSD = %.4f", col, val)
+            logger.info("  %-30s JSD = %.4f", "avg", results["categorical_jsd"]["avg"])
 
         if results["continuous_wasserstein"]:
-            print(
-                f"\nContinuous Wasserstein (normalised, lower = better)  ->  score: {results['continuous_score']:.4f}"
+            logger.info(
+                "Continuous Wasserstein (normalised, lower = better)  ->  score: %.4f",
+                results["continuous_score"],
             )
             for col, val in results["continuous_wasserstein"].items():
                 if col != "avg":
-                    print(f"  {col:<30} WD  = {val:.4f}")
-            print(f"  {'avg':<30} WD  = {results['continuous_wasserstein']['avg']:.4f}")
+                    logger.info("  %-30s WD  = %.4f", col, val)
+            logger.info(
+                "  %-30s WD  = %.4f",
+                "avg",
+                results["continuous_wasserstein"]["avg"],
+            )
 
         if results["correlation_diff"] is not None:
-            print(
-                f"\nCorrelation matrix avg diff: {results['correlation_diff']:.4f}  ->  score: {results['correlation_score']:.4f}"
+            logger.info(
+                "Correlation matrix avg diff: %.4f  ->  score: %.4f",
+                results["correlation_diff"],
+                results["correlation_score"],
             )
