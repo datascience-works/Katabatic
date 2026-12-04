@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 from typing import TYPE_CHECKING
@@ -10,6 +11,8 @@ import pandas as pd
 from katabatic.models.base_model import Model as BaseModel
 
 from .utils import infer_feature_types
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from katabatic.artifacts.base import ArtifactStore
@@ -247,7 +250,7 @@ class NaiveBayesModel(BaseModel):
         x_synth.to_csv(os.path.join(synth_dir, "x_synth.csv"), index=False)
         y_synth.to_csv(os.path.join(synth_dir, "y_synth.csv"), index=False, header=True)
 
-        print(f"[NaiveBayes] Synthetic data saved to: {synth_dir}")
+        logger.info("Synthetic data saved to: %s", synth_dir)
         self._maybe_save_artifact_state(artifact_state_dir)
         return self
 
