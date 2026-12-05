@@ -13,7 +13,7 @@ Owner: PyPI Release & DevOps stream (T3 2026). Product Owner rule: **nothing is 
 
 Both workflows check that the tag matches the version in `pyproject.toml`, run `poetry check`, then `poetry build`.
 
-Neither publish workflow runs the test suite. The release gate below is what stops an untested build from shipping.
+Neither publish workflow runs the test suite yet (#278 adds a test job to both). Until then, the release gate below is what stops an untested build from shipping.
 
 ## Release gate
 
@@ -33,15 +33,18 @@ A version may be published only when every item is ticked. Record the ticked lis
 
 ### 3. TestPyPI dry run
 - [ ] Release candidate tagged (`vX.Y.Zrc1`) and published to TestPyPI by `publish-testpypi.yml`.
-- [ ] Installed into a clean Python 3.11 environment from TestPyPI:
+- [ ] Smoke test passed against the TestPyPI build in a clean Python 3.11 environment: it installs and imports at the expected version, has no Git or URL dependencies, ships the bundled datasets, and one lightweight model (Histogram) trains, samples and runs `evaluate()` on a bundled dataset. With `scripts/release_smoke_test.py` (#277) this is one command, which also checks the `ctgan` extra:
+  ```bash
+  make release-smoke SOURCE=testpypi VERSION=X.Y.Zrc1 EXTRA=ctgan
+  ```
+  Without the script, install it by hand and run the model check yourself:
   ```bash
   python -m venv /tmp/kt && source /tmp/kt/bin/activate
   pip install --index-url https://test.pypi.org/simple/ \
-              --extra-index-url https://pypi.org/simple/ "katabatic==X.Y.Zrc1"
+              --extra-index-url https://pypi.org/simple/ "katabatic[ctgan]==X.Y.Zrc1"
   python -c "import katabatic; print(katabatic.__name__)"
   ```
-- [ ] Smoke test passed: train and sample one lightweight supported model on a bundled dataset, then run `evaluate()`.
-- [ ] At least one extra installs cleanly, e.g. `pip install "katabatic[ctgan]==X.Y.Zrc1"`.
+- [ ] The smoke test also passes on Windows, macOS and Linux, not just on your own machine: run the `release-smoke.yml` workflow (#285) from the Actions tab with source `testpypi` and the rc version.
 
 ### 4. Sign-off
 - [ ] Testing & Model Validation lead: tests and known-issue fixes are in.
@@ -63,6 +66,10 @@ A version may be published only when every item is ticked. Record the ticked lis
 7. Sync `main` back into `development` (as done after v1.1.0 in #257).
 
 Don't push a `vX.Y.Z` tag and create the Release separately. Both would try to publish the same version, and PyPI rejects re-uploads.
+
+### PRs from forks
+
+GitHub doesn't run CI on a pull request from a fork until a maintainer approves the run (the PR shows "workflow awaiting approval"). Ask a repository admin to approve it, or open the release PR from a branch in `datascience-works/Katabatic` so CI runs straight away. The green-CI item in section 1 can't be ticked until that run has passed.
 
 ## Moving PyPI publishing to Trusted Publishing
 
