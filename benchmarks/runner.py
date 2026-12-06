@@ -3,12 +3,15 @@ import os
 import sys
 from dataclasses import dataclass, field
 
+import metadata
 import pandas as pd
+import runtime
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+from benchmarks.validation import validate_column_names  # noqa: E402
 from katabatic.pipeline.evaluation_pipeline import (  # noqa: E402
     SyntheticEvaluationPipeline,
 )
@@ -114,7 +117,11 @@ def preprocess_and_split(config: RunConfig):
     Returns (train_df, test_df, target_col, paths).
     """
 
+    runtime.start_run(config.model_name, config.dataset_name)
+    runtime.current().begin("preprocess")
+
     paths = build_paths(config)
+    runtime.current().output_dir = paths["results_dir"]
 
     if not os.path.exists(paths["raw_data"]):
         raise FileNotFoundError(
@@ -169,6 +176,14 @@ def preprocess_and_split(config: RunConfig):
     processed_df = pd.read_csv(paths["processed_data"])
 
     target_col = processed_df.columns[-1]
+
+    validate_column_names(
+        available_columns=processed_df.columns,
+        categorical_cols=config.categorical_cols,
+        continuous_cols=config.continuous_cols,
+        target_col=target_col,
+    )
+
     n_features = processed_df.shape[1] - 1
 
     print(f"\nProcessed shape : {processed_df.shape}")
@@ -296,12 +311,59 @@ def preprocess_and_split(config: RunConfig):
         index=False,
     )
 
+    runtime.current().end("preprocess")
+
     return (
         train_df,
         test_df,
         target_col,
         paths,
     )
+
+
+def _is_integer_valued(series: pd.Series) -> bool:
+    """True when every non-missing value of a numeric column is a whole number."""
+    values = series.dropna()
+    if values.empty or not pd.api.types.is_numeric_dtype(values):
+        return False
+    return bool((values % 1 == 0).all())
+
+
+def align_numeric_dtypes(
+    synthetic_df: pd.DataFrame,
+    train_df: pd.DataFrame,
+    categorical_cols: list = None,
+) -> pd.DataFrame:
+    """Make numeric columns look like the training data's numeric columns.
+
+    1. Columns that are numeric in the training data but came back as text
+       (for example decoded category bins) are converted back to numbers.
+       Values that cannot be converted become NaN and are reported.
+    2. Columns whose training values are all whole numbers (ages, counts,
+       sensor codes) are rounded to whole numbers and kept inside the
+       training range. Continuous generators write decimals there, which
+       makes every row trivially distinguishable from real data and breaks
+       integer and range constraints. The same rule is applied to every model.
+    """
+    categorical = set(categorical_cols or [])
+    aligned = synthetic_df.copy()
+    for col in aligned.columns:
+        if col in categorical or col not in train_df.columns:
+            continue
+        if not pd.api.types.is_numeric_dtype(train_df[col]):
+            continue
+        if not pd.api.types.is_numeric_dtype(aligned[col]):
+            converted = pd.to_numeric(aligned[col], errors="coerce")
+            lost = int(converted.isna().sum() - aligned[col].isna().sum())
+            if lost:
+                print(f"WARNING: {lost} non-numeric values in '{col}' became NaN")
+            aligned[col] = converted
+        if _is_integer_valued(train_df[col]):
+            low, high = train_df[col].min(), train_df[col].max()
+            aligned[col] = aligned[col].round().clip(low, high)
+            if not aligned[col].isna().any():
+                aligned[col] = aligned[col].astype(train_df[col].dtype)
+    return aligned
 
 
 def save_synthetic(
@@ -323,7 +385,9 @@ def save_synthetic(
 
     shared_cols = [c for c in train_df.columns if c in synthetic_df.columns]
 
-    synthetic_df = synthetic_df[shared_cols]
+    synthetic_df = align_numeric_dtypes(
+        synthetic_df[shared_cols], train_df, categorical_cols
+    )
 
     os.makedirs(
         paths["synthetic_dir"],
@@ -359,6 +423,7 @@ def evaluate(
     target_col: str,
     paths: dict,
     test_df: pd.DataFrame = None,
+    model_settings: dict | None = None,
 ):
     """Run the evaluation pipeline and print the final summary.
     Returns EvaluationReport.
@@ -367,6 +432,18 @@ def evaluate(
     print("\n" + "=" * 60)
     print("STEP 5 — Evaluate synthetic data")
     print("=" * 60)
+
+    if runtime.current() is None:
+        runtime.start_run(config.model_name, config.dataset_name)
+    runtime.current().begin("evaluate")
+
+    metadata_path = metadata.save_experiment_metadata(
+        results_dir=paths["results_dir"],
+        config=config,
+        raw_data_path=paths["raw_data"],
+        model_settings=model_settings,
+    )
+    print(f"Experiment metadata saved to: {metadata_path}")
 
     pipeline = SyntheticEvaluationPipeline(
         dimensions=config.dimensions,
@@ -395,5 +472,8 @@ def evaluate(
 
     for dim, score in report.dimension_scores.items():
         print(f"  {dim:<14} {score:.4f}")
+
+    runtime.current().end("evaluate")
+    runtime.finish_run(paths["results_dir"])
 
     return report

@@ -66,7 +66,41 @@ class ConsistencyEvaluation(Evaluation):
         self.constraints = constraints or {}
         self.n_folds = n_folds
 
+    def _validate_inputs(self) -> None:
+        """Raise a clear ValueError for inputs that cannot be evaluated.
+
+        The pipeline records the error, leaves consistency out of the composite
+        and keeps running the other dimensions.
+        """
+        if len(self.real_data) == 0:
+            raise ValueError("Consistency: real data is empty.")
+        if len(self.synthetic_data) == 0:
+            raise ValueError("Consistency: synthetic data is empty.")
+        for name, frame in (
+            ("real", self.real_data),
+            ("synthetic", self.synthetic_data),
+        ):
+            if self.target_col not in frame.columns:
+                raise ValueError(
+                    f"Consistency: target column '{self.target_col}' is missing "
+                    f"from the {name} data."
+                )
+            if frame[self.target_col].isna().any():
+                raise ValueError(
+                    f"Consistency: target column '{self.target_col}' of the {name} "
+                    "data contains missing values."
+                )
+        missing = [
+            c for c in self.real_data.columns if c not in self.synthetic_data.columns
+        ]
+        if missing:
+            raise ValueError(
+                "Consistency: synthetic data is missing columns of the real data: "
+                f"{missing}."
+            )
+
     def evaluate(self) -> dict:
+        self._validate_inputs()
         discriminator_acc = self._compute_discriminator()
         constraint_results = self._compute_constraint_violations()
         spearman_score = self._compute_feature_importance_spearman()
@@ -146,13 +180,16 @@ class ConsistencyEvaluation(Evaluation):
             if col not in self.synthetic_data.columns:
                 continue
 
-            vals = self.synthetic_data[col]
-            violation_mask = np.zeros(n_synth, dtype=bool)
+            raw = self.synthetic_data[col]
+            # A column that arrives as text must not abort the whole dimension:
+            # values that are not numbers cannot satisfy a numeric bound.
+            vals = pd.to_numeric(raw, errors="coerce")
+            violation_mask = np.array(vals.isna() & raw.notna(), dtype=bool)
 
             if col_min is not None:
-                violation_mask |= (vals < col_min).values
+                violation_mask |= (vals < col_min).to_numpy()
             if col_max is not None:
-                violation_mask |= (vals > col_max).values
+                violation_mask |= (vals > col_max).to_numpy()
 
             rate = round(float(violation_mask.sum()) / n_synth, 4)
             results[f"{col} [{col_min}, {col_max}]"] = rate

@@ -268,18 +268,31 @@ class FidelityEvaluation(Evaluation):
 
         scores = {}
         for col in self.categorical_cols:
-            if col not in self.synthetic_data.columns:
+            if (
+                col not in self.real_data.columns
+                or col not in self.synthetic_data.columns
+            ):
                 continue
-            real_dist, synth_dist = self._aligned_distributions(
-                self.real_data[col], self.synthetic_data[col]
-            )
-            # jensenshannon returns the JS distance (sqrt of divergence), range [0, 1]
-            score = float(jensenshannon(real_dist, synth_dist))
-            scores[col] = round(score, 4)
 
-        scores["avg"] = (
-            round(float(np.mean(list(scores.values()))), 4) if scores else 0.0
-        )
+            real_col = self.real_data[col].dropna()
+            synth_col = self.synthetic_data[col].dropna()
+
+            # A distribution cannot be compared if either side has no values.
+            if real_col.empty or synth_col.empty:
+                continue
+
+            real_dist, synth_dist = self._aligned_distributions(real_col, synth_col)
+            if len(real_dist) == 0 or len(synth_dist) == 0:
+                continue
+
+            score = float(jensenshannon(real_dist, synth_dist))
+            if np.isfinite(score):
+                scores[col] = round(score, 4)
+
+        if not scores:
+            return {}
+
+        scores["avg"] = round(float(np.mean(list(scores.values()))), 4)
         return scores
 
     def _aligned_distributions(self, real_col, synth_col):
@@ -305,73 +318,108 @@ class FidelityEvaluation(Evaluation):
 
         scores = {}
         for col in self.continuous_cols:
-            if col not in self.synthetic_data.columns:
+            if (
+                col not in self.real_data.columns
+                or col not in self.synthetic_data.columns
+            ):
                 continue
 
             real_vals = self.real_data[col].dropna().values.astype(float)
             synth_vals = self.synthetic_data[col].dropna().values.astype(float)
+
+            # Remove infinite values before calculating the distance.
+            real_vals = real_vals[np.isfinite(real_vals)]
+            synth_vals = synth_vals[np.isfinite(synth_vals)]
 
             if len(real_vals) == 0 or len(synth_vals) == 0:
                 continue
 
             col_range = real_vals.max() - real_vals.min()
             if col_range == 0:
-                # Constant column — WD is either 0 or the absolute shift
                 wd_raw = abs(synth_vals.mean() - real_vals.mean())
                 scores[col] = round(min(1.0, wd_raw), 4)
                 continue
 
-            # Normalise both arrays to [0, 1] using real data range so the
-            # Wasserstein distance is directly comparable across columns
             real_norm = (real_vals - real_vals.min()) / col_range
             synth_norm = (synth_vals - real_vals.min()) / col_range
 
             wd = float(wasserstein_distance(real_norm, synth_norm))
-            scores[col] = round(min(1.0, wd), 4)  # clip at 1 for safety
+            if np.isfinite(wd):
+                scores[col] = round(min(1.0, wd), 4)
 
-        scores["avg"] = (
-            round(float(np.mean(list(scores.values()))), 4) if scores else 0.0
-        )
+        if not scores:
+            return {}
+
+        scores["avg"] = round(float(np.mean(list(scores.values()))), 4)
         return scores
 
     def _compute_correlation_diff(self):
-        num_cols = [c for c in self.continuous_cols if c in self.synthetic_data.columns]
-        if len(num_cols) < 2:
+        num_cols = [
+            c
+            for c in self.continuous_cols
+            if c in self.real_data.columns and c in self.synthetic_data.columns
+        ]
+
+        usable_cols = []
+        for col in num_cols:
+            real_vals = pd.to_numeric(self.real_data[col], errors="coerce")
+            synth_vals = pd.to_numeric(self.synthetic_data[col], errors="coerce")
+
+            real_vals = real_vals[np.isfinite(real_vals)]
+            synth_vals = synth_vals[np.isfinite(synth_vals)]
+
+            # Each dataset needs at least two values with variation.
+            if (
+                len(real_vals) >= 2
+                and len(synth_vals) >= 2
+                and real_vals.nunique() > 1
+                and synth_vals.nunique() > 1
+            ):
+                usable_cols.append(col)
+
+        if len(usable_cols) < 2:
             return None
 
-        real_corr = self.real_data[num_cols].corr(method="pearson").values
-        synth_corr = self.synthetic_data[num_cols].corr(method="pearson").values
+        real_corr = self.real_data[usable_cols].corr(method="pearson").values
+        synth_corr = self.synthetic_data[usable_cols].corr(method="pearson").values
 
-        # Replace NaN (constant columns) with 0 before diffing
-        real_corr = np.nan_to_num(real_corr, nan=0.0)
-        synth_corr = np.nan_to_num(synth_corr, nan=0.0)
-
-        # Element-wise absolute difference, average over upper triangle (excl. diagonal)
         diff_matrix = np.abs(real_corr - synth_corr)
         upper_idx = np.triu_indices_from(diff_matrix, k=1)
-        avg_diff = (
-            float(np.mean(diff_matrix[upper_idx])) if len(upper_idx[0]) > 0 else 0.0
-        )
 
-        # avg_diff is in [0, 2] theoretically; divide by 2 to normalise to [0, 1]
+        # Only compare pairs for which both correlation values are valid.
+        valid = np.isfinite(real_corr[upper_idx]) & np.isfinite(synth_corr[upper_idx])
+
+        if not valid.any():
+            return None
+
+        avg_diff = float(np.mean(diff_matrix[upper_idx][valid]))
         return round(min(1.0, avg_diff / 2.0), 4)
 
     def _print_summary(self, results):
         print("\n=== Fidelity Evaluation ===")
-        print(f"Overall fidelity score: {results['fidelity_score']:.4f}")
+
+        fidelity_score = results["fidelity_score"]
+        if fidelity_score is not None and np.isfinite(fidelity_score):
+            print(f"Overall fidelity score: {fidelity_score:.4f}")
+        else:
+            print("Overall fidelity score: N/A")
 
         if results["categorical_jsd"]:
-            print(
-                f"\nCategorical JSD (lower = better)  ->  score: {results['categorical_score']:.4f}"
-            )
+            cat_score = results["categorical_score"]
+            score_text = f"{cat_score:.4f}" if cat_score is not None else "N/A"
+
+            print(f"\nCategorical JSD (lower = better)  ->  score: {score_text}")
             for col, val in results["categorical_jsd"].items():
                 if col != "avg":
                     print(f"  {col:<30} JSD = {val:.4f}")
             print(f"  {'avg':<30} JSD = {results['categorical_jsd']['avg']:.4f}")
 
         if results["continuous_wasserstein"]:
+            cont_score = results["continuous_score"]
+            score_text = f"{cont_score:.4f}" if cont_score is not None else "N/A"
+
             print(
-                f"\nContinuous Wasserstein (normalised, lower = better)  ->  score: {results['continuous_score']:.4f}"
+                f"\nContinuous Wasserstein (normalised, lower = better)  ->  score: {score_text}"
             )
             for col, val in results["continuous_wasserstein"].items():
                 if col != "avg":
@@ -379,6 +427,9 @@ class FidelityEvaluation(Evaluation):
             print(f"  {'avg':<30} WD  = {results['continuous_wasserstein']['avg']:.4f}")
 
         if results["correlation_diff"] is not None:
+            corr_score = results["correlation_score"]
+            score_text = f"{corr_score:.4f}" if corr_score is not None else "N/A"
+
             print(
-                f"\nCorrelation matrix avg diff: {results['correlation_diff']:.4f}  ->  score: {results['correlation_score']:.4f}"
+                f"\nCorrelation matrix avg diff: {results['correlation_diff']:.4f}  ->  score: {score_text}"
             )
