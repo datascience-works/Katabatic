@@ -1,144 +1,82 @@
 # KDE
 
-**KDE** (Kernel Density Estimation) is a class-conditional, non-parametric synthetic tabular data generator. It has no training loop and no GPU requirement — every "fit" is a closed-form density estimate rather than an optimization.
+> **Status:** Supported
+> **Katabatic class:** `KDESynthesizer`
+> **Module:** `katabatic.models.kde.models`
+> **Last verified:** 2026-12-08 against commit `e205e2f`
+> **Owner:** Not recorded
+> **Technical reviewer:** Not recorded
 
-***
+## 1. Overview
 
-## Overview
+KDE is a class-conditional, non-parametric synthetic tabular data generator. It fits a one-dimensional Gaussian kernel density estimator for each continuous feature and target class, and an empirical categorical distribution for each categorical feature and class. It preserves the training target-class proportions. It is a supported CPU model with no optimization loop or GPU requirement.
 
-This implementation integrates the following core ideas, **adapted specifically for Katabatic**:
+## 2. Source and implementation alignment
 
-- **Class-conditional modelling**: continuous features are fit with a 1D Gaussian KDE per (feature, class); categorical features use a class-conditional empirical histogram.
-- **Target distribution preservation**: the class distribution itself is matched to the real data's class proportions.
-- **Pipeline-aware categorical detection**: uses the dataset's `info.json` (`cat_col_idx`) when present to distinguish categorical codes from real continuous values, since Katabatic's pipeline data is usually already integer-encoded — dtype alone can't tell them apart. Falls back to dtype-based detection (`object`/`category`) otherwise.
-- **No training instability**: no adversarial loss and no convergence tuning — only depends on `scikit-learn`, already a core Katabatic dependency.
+- **Paper:** Rosenblatt, M. (1956), *Remarks on Some Nonparametric Estimates of a Density Function*, *Annals of Mathematical Statistics*, 27(3), 832-837. This implementation is not claimed to reproduce a specific paper's complete method.
+- **Reference implementation:** Adapted from Rishi Goyal's KDE implementation in the Katabatic mentorship repository, `Rishi_Goyal` branch: https://github.com/katabatic-mentorship/katabatic-mentorship-repo/tree/Rishi_Goyal
+- **Katabatic implementation:** `KDEModel` in `utils.py` handles class-conditional KDEs and empirical categorical distributions. `KDESynthesizer` in `models.py` integrates fitting, sampling, metadata, and artifact persistence with Katabatic.
+- **Known deviations:** Unlike the referenced implementation's dtype-only categorical inference, Katabatic uses explicit categorical columns when supplied, preferring dataset `info.json` `cat_col_idx` when available. This supports integer-encoded categorical columns.
 
-***
+## 3. Support status and compatibility
 
-## Implementation Details
+| Item | Details |
+|---|---|
+| Katabatic status | Supported in `ModelRegistry` |
+| Python version | Project environment verified with Python 3.11.18; see `pyproject.toml` for the package constraint |
+| Optional dependency group | `kde` extra is empty; scikit-learn is a core dependency |
+| CPU/GPU | CPU; no GPU requirement. The KDE integration tests passed in the local Python 3.11 environment |
+| Supported task/data shape | Tabular data with at least one feature and one target column; target is treated as the final column by `fit()` and `train_full.csv` |
+| Artifact persistence | Writes `kde_model.pkl`; `load_from_ref()` restores a fitted synthesizer, verified by the integration smoke test |
 
-**Source Implementation**: Adapted from the KDE implementation contributed by **Rishi Goyal** to the Katabatic mentorship repository.
+## 4. Installation
 
-**Repository branch**: https://github.com/katabatic-mentorship/katabatic-mentorship-repo/tree/Rishi_Goyal
-
-**Original model location**: `katabatic/models/kde_Rishi/kde_model.py`
-
-The original detects categorical columns by dtype, which breaks on Katabatic's pipeline data since columns are already integer-encoded there — a categorical code and a real continuous value are indistinguishable by dtype alone. This version accepts an explicit `categorical_cols` set instead, sourced from the dataset's `info.json` where available.
-
-### Original / Reference Implementation Recipe
-
-```text
-KDEModel(
-    target_col,
-    categorical_cols=None,
-    kernel="gaussian",
-    bandwidth=None,
-    random_state=42,
-)
-
-fit(df)
-
-For each target class:
-    Fit a 1D Gaussian KDE per continuous feature
-    Build a class-conditional histogram per categorical feature
-
-generate(n_rows)
-```
-
-### Katabatic Implementation
-
-**Training Process**:
-
-```text
-1. Identify the target and feature columns.
-2. Detect continuous and categorical feature types (info.json cat_col_idx, else dtype).
-3. Calculate the target-class distribution.
-4. Separate the training data by target class.
-5. Fit a 1D Gaussian KDE for each (continuous feature, class) pair.
-6. Build an empirical histogram for each (categorical feature, class) pair.
-```
-
-**Synthetic Data Generation**:
-
-```text
-1. Calculate how many synthetic rows are required for each target class.
-2. Sample continuous features from each class's fitted KDE.
-3. Sample categorical features from each class's empirical histogram.
-4. Round features that were originally integers.
-5. Restore the target column.
-6. Return the requested number of synthetic rows.
-```
-
-***
-
-## Hyperparameter Comparison
-
-| Parameter | Original Implementation | Katabatic |
-|---|---|---|
-| kernel | gaussian | **gaussian** |
-| bandwidth | rule-of-thumb (Scott's rule) | **`None` → Scott's rule per feature, or a fixed float** |
-| random_state / seed | 42 | **42** |
-| target_col | Required | **Inferred (last column of `train_full.csv`, or `y_train.csv`'s column)** |
-
-Unlike neural-network-based generative models, KDE does not require epochs or batch sizes.
-
-***
-
-## Data Processing
-
-**Categorical features**:
-- Detected via the dataset's `info.json` (`cat_col_idx`) when available, else by dtype (`object`/`category`).
-- Modeled as a class-conditional empirical histogram; sampling draws from that class's observed value/probability pairs.
-
-**Continuous features**:
-- Modeled with a 1D Gaussian KDE (`sklearn.neighbors.KernelDensity`) per class.
-- Bandwidth defaults to a per-feature rule-of-thumb (Scott's rule: `std * n^(-1/5)`) when not fixed.
-- Columns that were originally integers are rounded back to integer values after sampling.
-
-**Target column**:
-- A separate set of per-feature KDEs/histograms is fit for each target class.
-- Synthetic class counts follow the target-class proportions in the training data.
-
-***
-
-## Benchmark Results
-
-Evaluated end-to-end via `benchmarks/examples/kde/run_kde_<dataset>.py` against the framework's 6-dimension evaluation pipeline (fidelity, utility, diversity, privacy, consistency, stability), across all 5 standard datasets:
-
-| Dataset | Composite | Fidelity | Utility | Diversity | Privacy | Consistency | Stability |
-|---|---|---|---|---|---|---|---|
-| car | 0.8435 | 0.9827 | 0.8874 | 0.9993 | 0.4612 | 0.6900 | 0.9825 |
-| nursery | 0.8642 | 0.9949 | 0.9136 | 0.9988 | 0.4587 | 0.7731 | 0.9950 |
-| magic | 0.8837 | 0.9408 | 0.9377 | 0.8644 | 0.8633 | 0.5476 | 0.9925 |
-| shuttle | 0.9272 | 0.9666 | 0.9836 | 0.9479 | 0.9816 | 0.4964 | 0.9930 |
-| adult | — | — | — | — | — | — | — |
-
-Fidelity, diversity, and stability are consistently strong. **Privacy is the model's clearest weak point on the low-cardinality, all-categorical datasets** (car, nursery — both ≈0.46): class-conditional histograms over a small category space reproduce the training distribution closely enough that this trades off against privacy. The continuous-feature datasets (magic, shuttle) score far better on privacy (0.86–0.98) but lower on consistency (0.50–0.55), because each continuous feature is sampled independently given the class — worth keeping in mind before using KDE where either property specifically matters (see PATE-GAN's README for a model built around a differential-privacy guarantee instead).
-
-***
-
-## Installation
-
-KDE is an officially supported model (`supported: True` in `ModelRegistry`). No extra dependencies are needed — `scikit-learn` is a core dependency, and the `kde` extra is empty:
+Install Katabatic with its KDE extra (the extra is currently empty):
 
 ```bash
-pip install katabatic[kde]   # or: poetry install -E kde
+pip install 'katabatic[kde]'
 ```
 
-## Quick Start
+The implementation's direct dependency is scikit-learn, which is already a core Katabatic dependency. No separate service, account, model download, or GPU tooling is required.
 
-### Standalone Usage
+## 5. Input contract and preprocessing
+
+`train(data_dir, synthetic_dir=None)` reads `train_full.csv` if present. Otherwise it reads `x_train.csv` and `y_train.csv`; `y_train.csv` must contain exactly one column, which is appended as the target. The target is the final column. The direct `fit(df)` method also uses the final dataframe column as the target and requires at least two columns and non-empty input.
+
+Categorical feature detection follows this order:
+
+1. An explicit `categorical_cols` argument, if supplied.
+2. The dataset's `info.json` `cat_col_idx` positions, when present.
+3. Object/category dtype detection when no explicit metadata is available.
+
+Integer-encoded categories should be identified explicitly or through `info.json`; dtype alone cannot distinguish them from continuous integer features. Continuous integer-valued features are rounded after sampling. Categorical values are sampled from observed values within each target class. Continuous columns are sampled independently conditioned on the target class, so within-class cross-feature correlations are not preserved. No additional preprocessing is performed by the model.
+
+## 6. Constructor and key parameters
+
+| Parameter | Type | Default | Meaning | Practical guidance |
+|---|---|---|---|---|
+| `kernel` | `str` | `"gaussian"` | Kernel passed to scikit-learn `KernelDensity` | Gaussian is the documented and tested setting |
+| `bandwidth` | `float \| None` | `None` | KDE bandwidth; `None` selects the implementation's Scott-style one-dimensional rule per feature/class | Set a positive float to use a fixed bandwidth |
+| `seed` | `int` | `42` | Random seed used for class and feature sampling | Set for repeatable runs |
+
+## 7. Minimal verified example
+
+This minimal example uses the public `fit()` and `sample()` methods:
 
 ```python
+import pandas as pd
 from katabatic.models.kde import KDESynthesizer
 
-model = KDESynthesizer(kernel="gaussian", bandwidth=None, seed=42)
-model.train(data_dir="sample_data/car", synthetic_dir="synthetic/car/kde")
-
-synthetic_df = model.sample(n_samples=1000)  # omit n_samples to match the training row count
+data = pd.DataFrame({"value": [0.1, 0.2, 0.3, 0.8, 0.9, 1.0], "label": [0, 0, 0, 1, 1, 1]})
+model = KDESynthesizer(kernel="gaussian", bandwidth=None, seed=42).fit(data)
+synthetic_df = model.sample(n_samples=10)
 ```
 
-### Pipeline Usage (Recommended)
+`sample()` returns a pandas DataFrame with feature columns followed by the target. With `n_samples` omitted, it returns the training row count. The KDE integration tests exercised training, sampling, and requested output row counts.
+
+## 8. Pipeline and artifact workflow
+
+The recommended integration is `TrainTestSplitPipeline`, which splits the input, trains and samples the model, persists model/data artifacts, and runs the artifact-oriented TSTR evaluation. This is distinct from `SyntheticEvaluationPipeline`, which provides the in-memory six-dimension evaluation interface.
 
 ```python
 from katabatic.artifacts import LocalArtifactStore
@@ -147,66 +85,85 @@ from katabatic.pipeline.train_test_split.pipeline import TrainTestSplitPipeline
 
 store = LocalArtifactStore("artifacts")
 pipeline = TrainTestSplitPipeline(model=KDESynthesizer())
-
 results = pipeline.run(
     input_csv="raw_data/car.csv",
     dataset_name="car",
     artifact_store=store,
     model_name="kde",
 )
-# results["model_ref"], results["evaluation_refs"] — TSTR metrics on disk
+# Restore with KDESynthesizer.load_from_ref(store, results["model_ref"])
 ```
 
-***
+The integration smoke test verified artifact creation, model reload, and post-reload sampling. Treat artifact pickle files as trusted inputs only.
 
-## Model Contract (Katabatic Framework)
+## 9. Evaluation and benchmark evidence
 
-### Inputs
+### Historical results recorded in the previous README
 
-`train(data_dir, synthetic_dir=None)` reads, in order of preference:
+The following figures were already present in the README before this template update. Their original command, configuration, environment, commit, and artifacts were not available for this verification, so they are **historical and unverified**, not current reproduced results.
 
-- `data_dir/train_full.csv` (target assumed to be the last column), or
-- `data_dir/x_train.csv` + `data_dir/y_train.csv` (target is `y_train.csv`'s single column)
+| Dataset | Composite | Fidelity | Utility | Diversity | Privacy | Consistency | Stability |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| car | 0.8435 | 0.9827 | 0.8874 | 0.9993 | 0.4612 | 0.6900 | 0.9825 |
+| nursery | 0.8642 | 0.9949 | 0.9136 | 0.9988 | 0.4587 | 0.7731 | 0.9950 |
+| magic | 0.8837 | 0.9408 | 0.9377 | 0.8644 | 0.8633 | 0.5476 | 0.9925 |
+| shuttle | 0.9272 | 0.9666 | 0.9836 | 0.9479 | 0.9816 | 0.4964 | 0.9930 |
+| adult | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded | Not recorded |
 
-If `data_dir/info.json` exists with a `cat_col_idx` key (Katabatic's dataset-registry convention), those column positions are treated as categorical regardless of dtype. Otherwise categorical columns are detected by dtype (`object` or `category`).
+No benchmark was run for this README update. Do not use these historical scores as a current performance claim until the benchmark is reproduced with its configuration and artifacts recorded.
 
-### Outputs
+## 10. Known limitations and failure modes
 
-- `synthetic_dir/x_synth.csv`: synthetic features
-- `synthetic_dir/y_synth.csv`: synthetic labels
-- `synthetic_dir/metadata.json`: schema, detected categorical columns, and training config
+- Continuous KDE samples are not clipped to the observed training range and may fall outside it.
+- Features are sampled independently given the target class, so conditional feature correlations are not modeled.
+- Generation is conditioned on the target class only; arbitrary feature-conditioned generation is not implemented.
+- Small categorical domains can closely reproduce training frequencies. The historical README characterized this as a privacy weakness; KDE does not provide a differential-privacy guarantee.
+- The implementation rounds continuous features that were integer typed in the training data.
 
-***
+## 11. Tests and verification
 
-## Limitations
+- **Primary test file:** `tests/test_integration_kde.py`
+- **Integration test:** `tests/test_integration_kde.py`; command below.
+- **Promotion contract:** `tests/test_model_registry.py`, filtered to KDE.
+- **Benchmark scripts:** `benchmarks/examples/kde/` (inspect individual scripts before running a benchmark).
+- **Test evidence:** [`docs/kde-test-results-2026-12-08.md`](../../../docs/kde-test-results-2026-12-08.md)
+- **Last verified command:**
 
-- Continuous KDE samples are not clipped to the real data's observed range — a feature that peaks near zero can occasionally sample a small negative value. Not corrected in this version; flagged here for whoever picks up the Validation & Benchmark pass.
-- Per-feature KDEs are independent given the class — cross-feature correlation within a class is not modeled beyond what the shared class label induces. Each (feature, class) KDE is sampled with its own random draw; sampling every feature with one fixed seed would make all columns pick the same training row and copy real rows.
-- No conditional generation on arbitrary feature values yet (only via the class label, same limitation noted in PATE-GAN's README).
+```bash
+.venv/bin/python -m pytest tests/test_integration_kde.py -q
+.venv/bin/python -m pytest tests/test_model_registry.py -k kde -q
+```
 
-***
+- **Verified result:** KDE integration test file: 4 passed, 12 warnings. KDE promotion contract: 4 passed, 34 deselected.
+- **Verification date and commit:** 2026-12-06, `e205e2f`.
 
-## Dependencies
+## 12. Troubleshooting
 
-The KDE implementation uses:
+### `xgboost is not installed` warning during pipeline evaluation
 
-- NumPy
-- pandas
-- scikit-learn
+**Cause:** The core environment does not include XGBoost; TSTR skips that classifier.
 
-The model does not require an external account, API key, external service, or proprietary licence to operate.
+**Resolution:** This did not fail the KDE smoke test. Install XGBoost only if the evaluation configuration requires that classifier.
 
-***
+### Scikit-learn convergence warnings during the pipeline smoke test
 
-## References
+**Cause:** An evaluator classifier reached its maximum iteration count before convergence.
 
-- Rosenblatt, M. (1956). *Remarks on Some Nonparametric Estimates of a Density Function*. Annals of Mathematical Statistics, 27(3), 832-837.
+**Resolution:** The KDE and contract tests still passed. This warning concerns the evaluation classifier, not KDE model fitting. Investigate evaluator configuration if strict convergence is required.
+
+## 13. References
+
+- Rosenblatt, M. (1956). *Remarks on Some Nonparametric Estimates of a Density Function*. *Annals of Mathematical Statistics*, 27(3), 832-837.
 - Scott, D. W. (1992). *Multivariate Density Estimation: Theory, Practice, and Visualization*. Wiley.
-- Pedregosa, F., et al. (2011). *Scikit-learn: Machine Learning in Python*. Journal of Machine Learning Research, 12, 2825-2830.
-- Source implementation by Rishi Goyal: https://github.com/katabatic-mentorship/katabatic-mentorship-repo/tree/Rishi_Goyal
+- Pedregosa, F., et al. (2011). *Scikit-learn: Machine Learning in Python*. *Journal of Machine Learning Research*, 12, 2825-2830.
+- Rishi Goyal's source implementation: https://github.com/katabatic-mentorship/katabatic-mentorship-repo/tree/Rishi_Goyal
 
-## Generative AI Acknowledgement
+## Pull request checklist
 
-AI was used to assist with interpreting and structuring the KDE implementation based on the existing source implementation, established kernel density estimation methodology, and Katabatic model requirements.
-
-All generated content was manually verified, modified, and extended, including code restructuring, Katabatic pipeline integration, debugging, documentation, and experimental validation. The final implementation reflects the author's independent work.
+- [x] Status, class, module, verification date, and commit are recorded.
+- [x] Imports, constructor defaults, and input/output contract were checked against source and tests.
+- [x] Artifact reload behaviour and evaluation pipeline distinction are documented.
+- [x] Existing benchmark scores are explicitly labelled historical and unverified.
+- [x] KDE integration and promotion-contract tests were run; evidence is linked above.
+- [ ] Owner and technical reviewer to be filled in by the team.
+- [ ] Technical reviewer to confirm documentation and historical benchmark provenance.

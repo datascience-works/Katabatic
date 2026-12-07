@@ -1,137 +1,98 @@
 # TabKDE
 
-TabKDE implementation for synthetic tabular data generation using Kernel Density Estimation with copula transformations.
+> **Status:** Supported
+> **Katabatic class:** `TabKDEModel`
+> **Module:** `katabatic.models.tabkde.models`
+> **Last verified:** 2026-12-08 against commit `e205e2f`
+> **Owner:** Not recorded
+> **Technical reviewer:** Not recorded
 
-## Overview
+## 1. Overview
 
-This TabKDE implementation is designed specifically for:
-- Synthetic tabular data generation for benchmarking (TSTR evaluation)
-- Classification and regression datasets
-- Fast, scalable generation with no neural training required
-- Integration into Katabatic's standard pipeline outputs (x_train.csv, y_train.csv)
+TabKDE is a statistical tabular-data synthesizer that maps each column through an empirical copula transform, estimates a distance-to-closest-record (DCR) distribution with a Gaussian mixture model, and samples perturbed points in the transformed space. It is a CPU model with no neural-network training loop. Choose it when a lightweight copula and density-based approach fits the data and you need the standard Katabatic train, sample, and artifact workflow.
 
-TabKDE is a statistical density-based generation approach. It maps tabular data into a copula-transformed latent space, learns the Distance to Closest Record (DCR) distribution via a Gaussian Mixture Model, and generates synthetic samples by perturbing training points with GMM-sampled radii and random directions. There is no adversarial training, no epochs, and no GPU required.
+## 2. Source and implementation alignment
 
-## Paper and Implementation Reference
+- **Paper:** Meysam Alishahi, Yan Zheng, Junpeng Wang, Chin-Chia Michael Yeh, and Jeff M. Phillips (2026), *TabKDE: Simple and Scalable Tabular Data Generation with Kernel Density Estimates*. https://arxiv.org/abs/2605.17642
+- **Reference implementation:** https://github.com/tabkde/tabkde-main
+- **Katabatic implementation:** `TabKDEModel` implements an empirical rank/copula transform, estimates the DCR distribution over random splits with a BIC-selected `GaussianMixture`, samples latent points, then inverse-transforms them. The implementation is adapted to Katabatic and does not claim exact reproduction of the paper or its reference code.
+- **Known deviations:** The target is treated as a categorical column when passed as `y_train` or read by `train()`, preventing numeric class labels from being interpolated by the inverse transform. The implementation exposes Katabatic artifact persistence and uses the project's `sample()` interface.
 
-### Research Paper
+## 3. Support status and compatibility
 
-**TabKDE: Simple and Scalable Tabular Data Generation with Kernel Density Estimates**
+| Item | Details |
+|---|---|
+| Katabatic status | Supported in `ModelRegistry` |
+| Python version | Project environment verified with Python 3.11.18; see `pyproject.toml` for the package constraint |
+| Optional dependency group | `tabkde` extra is empty; NumPy, pandas, SciPy, and scikit-learn are core dependencies |
+| CPU/GPU | CPU implementation; no GPU requirement. Local integration tests passed in the Python 3.11 environment |
+| Supported task/data shape | Tabular features plus a target column. `fit(X, y)` accepts a feature DataFrame and optional target Series; `train()` expects split CSV files |
+| Artifact persistence | Writes `tabkde_state.pkl`; `load_from_ref()` restores a fitted model. The saved model state includes transformed training rows and should be treated as sensitive |
 
-Paper link: https://arxiv.org/abs/2605.17642
-
-### Implementation Reference
-
-The implementation follows the methodology described in the paper and has been adapted into Katabatic's required 3-file model structure.
-
-Official GitHub repository: https://github.com/tabkde/tabkde-main
-
-## Model Type
-
-- Category: Synthetic Tabular Data Generator
-- Approach: Statistical density-based generation (KDE with copula transformations)
-- Sampling: GMM-calibrated KDE with empirical DCR distribution
-- Supports:
-  - Classification
-  - Regression
-
-## Features
-
-- No neural training, no epochs, no GPU required
-- Works with Katabatic train/test split pipeline outputs
-- Handles mixed data types (numerical, categorical)
-- Encodes categoricals via category codes before copula transform
-- Learns DCR distribution via Gaussian Mixture Model (BIC-selected components)
-- Generates synthetic samples by perturbing latent points with GMM-sampled radii
-- Clips all samples to [0,1] copula space to respect marginal boundaries
-- Saves synthetic outputs in standard CSV format
-
-## Repository Files
-
-- models.py
-  Core TabKDE model class that:
-  - preprocesses the full training table (X + y)
-  - fits the empirical copula transformer
-  - learns the DCR GMM distribution
-  - generates synthetic samples via KDE sampling
-  - inverse transforms back to original feature space
-
-- utils.py
-  Helper functions for:
-  - array shape handling (ensure_2d)
-  - DCR distance computation (compute_min_distances_cpu)
-  - data preprocessing and categorical encoding (preprocess_data)
-  - empirical copula transformation (EmpiricalTransformer)
-  - KDE-style sampling via GMM distances (sample_points_via_dcp_distribution)
-
-- __init__.py
-  Exposes TabKDEModel for clean imports in Katabatic.
-
-## Installation
+## 4. Installation
 
 ```bash
-pip install "katabatic[tabkde]"   # or: poetry install -E tabkde
+pip install 'katabatic[tabkde]'
 ```
 
-TabKDE needs only Katabatic's core dependencies (NumPy, pandas, scikit-learn, SciPy); the extra exists so every model installs the same way. It runs entirely on CPU.
+The `tabkde` extra is currently empty because its requirements are included in Katabatic's core dependencies. No external service, model download, or GPU tooling is required.
 
-## Quick Start
+## 5. Input contract and preprocessing
 
-### Basic usage
+`fit(x_train, y_train=None)` accepts a pandas DataFrame. If `y_train` is provided, it is appended as the final column and explicitly treated as categorical. If omitted, the supplied DataFrame is modeled as-is, so callers should ensure categorical columns use `object` or `category` dtype.
 
-1) Prepare training split data:
-- x_train.csv
-- y_train.csv
+`train(data_dir, synthetic_dir=None)` requires both `x_train.csv` and `y_train.csv` in `data_dir`; the first column of `y_train.csv` is used as the label. Unlike some Katabatic models, this method does not read `train_full.csv` directly. It writes `x_synth.csv`, `y_synth.csv`, and `synthetic.csv` when it trains.
 
-2) Fit and sample:
+Object/category columns are encoded as category codes before the empirical copula transform and restored after sampling. Numeric columns are treated as continuous. Numeric-coded categorical features should be converted to categorical dtype before fitting. Inverse empirical interpolation can return non-integer values for continuous numeric columns. The target passed to `fit()` is handled categorically so its observed class values are preserved. No explicit missing-value preprocessing is performed by this wrapper.
+
+## 6. Constructor and key parameters
+
+| Parameter | Type | Default | Meaning | Practical guidance |
+|---|---|---:|---|---|
+| `n_dcr_splits` | `int` | `10` | Random splits used to estimate the DCR distribution | Increase to obtain more distance samples, at additional fit cost |
+| `max_gmm_components` | `int` | `10` | Maximum Gaussian mixture components considered with BIC selection | Reduce for faster fitting; increase only when justified by data and resources |
+| `noise_std` | `float` | `0.01` | Gaussian noise scale used during latent-space sampling | Tune with validation; no universal value is established here |
+| `random_state` | `int \| None` | `None` | Seed for model fitting and its persistent sampler | Set a seed for repeatable model runs |
+
+`sample(n_samples=None, seed=None)` generates the training row count by default. Providing `seed` makes that draw repeatable; successive unseeded calls use the model's advancing random generator.
+
+## 7. Minimal verified example
+
+This example was executed against the current checkout. It uses a small mixed-type feature table and categorical target:
 
 ```python
-from katabatic.models.tabkde import TabKDEModel
+import numpy as np
 import pandas as pd
+from katabatic.models.tabkde import TabKDEModel
 
-x_train = pd.read_csv("path/to/x_train.csv")
-y_train = pd.read_csv("path/to/y_train.csv").iloc[:, 0]
+rng = np.random.default_rng(42)
+x_train = pd.DataFrame({
+    "value": rng.normal(size=40),
+    "group": rng.choice(["a", "b"], size=40),
+})
+y_train = pd.Series(np.tile([0, 1], 20), name="target", dtype="category")
 
 model = TabKDEModel(
-    n_dcr_splits=10,
-    max_gmm_components=10,
-    noise_std=0.01,
-    random_state=42
-)
-
-model.fit(x_train, y_train)
-synth_df = model.sample(n_samples=len(x_train))  # returns a DataFrame; pass seed= for reproducible draws
+    n_dcr_splits=3,
+    max_gmm_components=3,
+    random_state=42,
+).fit(x_train, y_train)
+synthetic = model.sample(10, seed=42)
 ```
 
-Output:
-- synth_df: full synthetic table in original column order
+The returned value is a pandas DataFrame in the original feature order followed by the target. The executed example returned 10 rows and columns `value`, `group`, and `target`.
 
-## Integration With Katabatic Pipeline
+## 8. Pipeline and artifact workflow
 
-TabKDE is designed to plug into Katabatic's pipeline that outputs train split CSVs.
-
-Expected input structure:
-- data_dir/
-  - x_train.csv
-  - y_train.csv
-
-Expected synthetic outputs:
-- synthetic_dir/
-  - synthetic.csv
-  - x_synth.csv
-  - y_synth.csv
-
-Example pipeline usage (typical Katabatic flow):
+Use `TrainTestSplitPipeline` for Katabatic's split, model training, artifact persistence, and artifact-oriented TSTR evaluation. This is distinct from the in-memory `SyntheticEvaluationPipeline` used for six-dimension model evaluation. The integration smoke test verified pipeline artifacts, save/reload, sampling, and the six-dimension evaluation report.
 
 ```python
 from importlib.resources import files
-
 from katabatic.artifacts import LocalArtifactStore
 from katabatic.models.tabkde import TabKDEModel
-from katabatic.pipeline import TrainTestSplitPipeline
+from katabatic.pipeline.train_test_split.pipeline import TrainTestSplitPipeline
 
 store = LocalArtifactStore("artifacts")
-
 pipeline = TrainTestSplitPipeline(model=TabKDEModel(random_state=42))
 result = pipeline.run(
     input_csv=str(files("katabatic.datasets") / "adult.csv"),
@@ -141,91 +102,81 @@ result = pipeline.run(
     test_size=0.2,
     seed=42,
 )
-
-# Reload the trained model later from its versioned artifact
 model = TabKDEModel.load_from_ref(store, result["model_ref"])
 synthetic = model.sample(1000, seed=0)
 ```
 
-## Parameter Guide
+Artifacts are stored through the configured `ArtifactStore`. Loading uses `TabKDEModel.load_from_ref(store, model_ref)`. The pickle state contains the transformed training data used for sampling; only load trusted artifacts and handle them as sensitive.
 
-### Core TabKDE Parameters
+## 9. Evaluation and benchmark evidence
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| n_dcr_splits | 10 | Number of random splits to estimate the DCR distribution (higher = more stable GMM) |
-| max_gmm_components | 10 | Maximum Gaussian components for GMM (BIC selects best k from 1 to this value) |
-| noise_std | 0.01 | Scale of Gaussian noise added during sampling (increases diversity) |
-| random_state | None | Random seed for reproducibility |
+### Historical values from the previous README
 
-### Practical Tuning Suggestions
+The figures below were already present in the README before this template update. The source command, exact configuration, environment, commit, and output artifacts were not available in this verification, so treat these numbers and runtimes as **historical and unverified**, not reproduced results.
 
-- If synthetic data quality is weak:
-  - Increase n_dcr_splits (e.g., 10 → 20) for a more stable DCR distribution
-  - Increase noise_std slightly (0.01 → 0.05) for more diversity
-  - Increase max_gmm_components if the DCR distribution is multi-modal
+| Dataset | Fidelity | Utility | Diversity | Privacy | Consistency | Stability | Composite | Runtime previously reported |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Car | 0.9866 | 0.9038 | 0.9994 | 0.4086 | 0.7638 | 0.9895 | 0.8501 | 37 s |
+| Nursery | 0.9931 | 0.9356 | 0.9989 | 0.3833 | 0.7639 | 0.9960 | 0.8593 | 3 min |
+| Magic | 0.9861 | 0.9883 | 0.9149 | 0.5423 | 0.9369 | 0.9620 | 0.9071 | 6 min |
+| Shuttle | 0.9955 | 0.9800 | 0.9528 | 0.6182 | 0.7364 | 0.9785 | 0.9024 | 7 min |
+| Adult | 0.9747 | 0.9769 | 0.9415 | 0.7886 | 0.8330 | 0.9710 | 0.9299 | 23 min* |
 
-- If generation is slow on large datasets:
-  - Reduce n_dcr_splits (10 → 5)
-  - TabKDE is CPU-only and already very fast; typical fit time is under 2 minutes
+\* The prior README attributed the Adult runtime to competing CPU jobs and reported about 12 minutes on an otherwise idle machine; this was not independently verified.
 
-## Training vs Generation Notes
+No benchmark was run for this update. Benchmark scripts exist under `benchmarks/examples/tabkde/`; reproduce scores with command, configuration, environment, commit, and artifacts recorded before treating them as current. The test run is not benchmark evidence.
 
-TabKDE differs from GAN and diffusion-based models:
-- There is no adversarial training loop
-- There are no epochs or gradient updates
-- Fit time is dominated by the DCR GMM fitting (random splits + KDTree queries)
-- Generation time is fast: sampling from GMM + inverse copula transform
-- The full pipeline (fit + sample) typically completes in under 3 minutes on standard datasets
+## 10. Known limitations and failure modes
 
-## Evaluation
+- Categorical inference relies on pandas `object`/`category` dtype; numeric-coded categories may be treated as continuous unless converted before fitting.
+- The inverse empirical transform interpolates continuous values between observed values; integer-valued continuous columns are not guaranteed to remain integers.
+- Fitting can fail when the DCR sample distribution is empty or unsuitable for fitting any candidate GMM. The code suggests checking for empty or constant data and increasing `n_dcr_splits`.
+- Small or duplicate-heavy datasets may cause scikit-learn warnings that the number of distinct clusters is below a candidate component count. These warnings appeared in the small-data reproducibility tests but did not fail them.
+- Artifact state includes transformed training rows, so artifact files are not privacy-safe by default.
+- No differential-privacy guarantee is implemented.
 
-`model.evaluate(real_df, target_col=..., test_data=...)`, inherited from `Model`, scores the fitted model on Katabatic's six dimensions (fidelity, utility via TSTR, diversity, privacy, consistency and stability) and returns an `EvaluationReport` (`report.dimension_scores`, `report.composite_score`).
+## 11. Tests and verification
 
-## Benchmark Results
+- **Primary test file:** `tests/test_integration_tabkde.py`
+- **Promotion contract:** `tests/test_model_registry.py`, filtered to TabKDE.
+- **Benchmark scripts:** `benchmarks/examples/tabkde/run_tabkde_*.py`
+- **Test evidence:** [`docs/tabkde-test-results-2026-12-08.md`](../../../docs/tabkde-test-results-2026-12-08.md)
+- **Last verified commands:**
 
-Run on CPU with default parameters, using the benchmark scripts in [`benchmarks/examples/tabkde/`](../../../benchmarks/examples/tabkde/).
-
-| Dataset | Fidelity | Utility | Diversity | Privacy | Consistency | Stability | Composite | Runtime |
-|---|---|---|---|---|---|---|---|---|
-| Car | 0.9866 | 0.9038 | 0.9994 | 0.4086 | 0.7638 | 0.9895 | **0.8501** | 37 s |
-| Nursery | 0.9931 | 0.9356 | 0.9989 | 0.3833 | 0.7639 | 0.9960 | **0.8593** | 3 min |
-| Magic | 0.9861 | 0.9883 | 0.9149 | 0.5423 | 0.9369 | 0.9620 | **0.9071** | 6 min |
-| Shuttle | 0.9955 | 0.9800 | 0.9528 | 0.6182 | 0.7364 | 0.9785 | **0.9024** | 7 min |
-| Adult | 0.9747 | 0.9769 | 0.9415 | 0.7886 | 0.8330 | 0.9710 | **0.9299** | 23 min\* |
-
-\* Measured while other jobs shared the CPU; about 12 minutes on an otherwise idle machine.
-
-- **Low privacy on car and nursery is expected.** Both datasets list every possible feature combination, so any valid synthetic row matches a real one.
-- Runtime is dominated by the six-dimension evaluation; fitting and sampling take seconds.
-
-## Troubleshooting
-
-### Issue: "TabKDE could not fit the distance-to-closest-record distribution"
-Solution:
-- Increase n_dcr_splits to get more DCR distance samples
-- Check that training data has no constant columns (zero variance)
-- Ensure x_train.csv and y_train.csv are not empty
-
-### Issue: Synthetic data looks identical to training data
-Solution:
-- Increase noise_std (0.01 → 0.05 or higher)
-- Increase max_gmm_components to capture multi-modal DCR distributions
-
-### Issue: Categorical columns look wrong in synthetic output
-Solution:
-- Check that categorical columns are object or category dtype in input CSV
-- preprocess_data encodes them as category codes; verify the original CSV is loaded correctly
-
-## Citation
-
-If using this implementation in reports or publications:
-
+```bash
+.venv/bin/python -m pytest tests/test_integration_tabkde.py -q
+.venv/bin/python -m pytest tests/test_model_registry.py -k tabkde -q
 ```
-@software{tabkde_katabatic,
-  title={TabKDE: Simple and Scalable Tabular Data Generation with Kernel Density Estimates (Katabatic Integration)},
-  author={Rema Ramesh and Team},
-  year={2026},
-  url={https://github.com/datascience-works/Katabatic}
-}
-```
+
+- **Verified result:** Integration tests: 7 passed, 22 warnings. Promotion contract: 2 passed, 36 deselected. Minimal example: passed with 10 generated rows.
+- **Verification date and code commit:** 2026-12-06, `e205e2f`.
+
+## 12. Troubleshooting
+
+### `TabKDE could not fit the distance-to-closest-record distribution`
+
+**Cause:** No candidate GMM could be fit to the computed DCR samples.
+
+**Resolution:** Check that the training data is non-empty and not constant, and consider increasing `n_dcr_splits`. Do not interpret this as verified for every dataset without reproducing the failure.
+
+### `Number of distinct clusters ... smaller than n_clusters`
+
+**Cause:** A GMM candidate requested more components than there were distinct distance values in a small or duplicate-heavy test dataset.
+
+**Resolution:** The local small-data tests emitted this warning but passed. Consider lowering `max_gmm_components` if this occurs for the real dataset; verify the effect with a rerun.
+
+## 13. References
+
+- Alishahi, M., Zheng, Y., Wang, J., Yeh, C.-C. M., and Phillips, J. M. (2026). *TabKDE: Simple and Scalable Tabular Data Generation with Kernel Density Estimates*. https://arxiv.org/abs/2605.17642
+- Reference implementation: https://github.com/tabkde/tabkde-main
+- Scikit-learn `GaussianMixture` documentation: https://scikit-learn.org/stable/modules/generated/sklearn.mixture.GaussianMixture.html
+
+## Pull request checklist
+
+- [x] Status, class, module, verification date, and commit are recorded.
+- [x] Constructor, input/output contracts, categorical handling, and persistence were checked against current code.
+- [x] Minimal example was executed successfully.
+- [x] Prior benchmark figures are labelled historical and unverified.
+- [x] Integration and promotion-contract tests were run and linked to their evidence file.
+- [ ] Owner and technical reviewer to be filled in by the team.
+- [ ] Technical reviewer to check claims and benchmark provenance.
