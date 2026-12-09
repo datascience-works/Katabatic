@@ -15,6 +15,7 @@
 #         with:
 #           source: testpypi        # or pypi
 #           extras: ctgan           # optional: also check that these extras install
+#           mst: true               # optional: also check MST (mst extra + private-pgm from Git)
 #
 #     With no version given, the version in pyproject.toml at the same commit is used.
 
@@ -37,6 +38,10 @@ on:
         type: string
         required: false
         default: ""
+      mst:
+        description: "Also check MST (mst extra + private-pgm from Git, as the README says)"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       source:
@@ -53,6 +58,10 @@ on:
         type: string
         required: false
         default: ""
+      mst:
+        description: "Also check MST (mst extra + private-pgm from Git, as the README says)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -121,9 +130,13 @@ jobs:
           SOURCE: ${{ inputs.source }}
           VERSION: ${{ steps.target.outputs.version }}
           EXTRAS: ${{ inputs.extras }}
+          MST: ${{ inputs.mst }}
         run: |
           args=(--source "$SOURCE" --version "$VERSION")
           for extra in $EXTRAS; do
             args+=(--extra "$extra")
           done
+          if [ "$MST" = "true" ]; then
+            args+=(--mst)
+          fi
           python scripts/release_smoke_test.py "${args[@]}"
