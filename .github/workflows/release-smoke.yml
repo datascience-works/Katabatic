@@ -1,0 +1,142 @@
+# Release smoke test on Windows, macOS and Linux.
+#
+# Installs a published katabatic release into a clean Python 3.11 virtual environment
+# on each OS and runs scripts/release_smoke_test.py (install, import, version, no Git/URL
+# dependencies, bundled datasets, Histogram train/sample, evaluate). This is the
+# cross-platform part of the TestPyPI dry run in docs/RELEASE.md.
+#
+# Triggers:
+#   - Manual: Actions → Release smoke test → Run workflow (choose testpypi or pypi and a version)
+#   - From another workflow, as the last job of a publish workflow:
+#
+#       smoke:
+#         needs: publish
+#         uses: ./.github/workflows/release-smoke.yml
+#         with:
+#           source: testpypi        # or pypi
+#           extras: ctgan           # optional: also check that these extras install
+#           mst: true               # optional: also check MST (mst extra + private-pgm from Git)
+#
+#     With no version given, the version in pyproject.toml at the same commit is used.
+
+name: Release smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Index to install from"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+      version:
+        description: "Version to test, e.g. 1.2.0rc1 (blank = version in pyproject.toml)"
+        type: string
+        required: false
+      extras:
+        description: "Extras to install as well, e.g. ctgan (space-separated; blank = none)"
+        type: string
+        required: false
+        default: ""
+      mst:
+        description: "Also check MST (mst extra + private-pgm from Git, as the README says)"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      source:
+        description: "Index to install from: testpypi or pypi"
+        type: string
+        default: testpypi
+      version:
+        description: "Version to test (blank = version in pyproject.toml)"
+        type: string
+        required: false
+        default: ""
+      extras:
+        description: "Extras to install as well, e.g. ctgan (space-separated; blank = none)"
+        type: string
+        required: false
+        default: ""
+      mst:
+        description: "Also check MST (mst extra + private-pgm from Git, as the README says)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # one OS failing should not hide the result on the others
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash # same script syntax on all three OSes (Git Bash on Windows)
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Resolve source and version
+        id: target
+        env:
+          SOURCE: ${{ inputs.source }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          case "$SOURCE" in
+            testpypi) index="https://test.pypi.org/simple/" ;;
+            pypi)     index="https://pypi.org/simple/" ;;
+            *) echo "::error::source must be testpypi or pypi (got '$SOURCE')"; exit 1 ;;
+          esac
+          if [ -z "$VERSION" ]; then
+            VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          fi
+          echo "Testing katabatic==$VERSION from $SOURCE"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "index=$index" >> "$GITHUB_OUTPUT"
+
+      # A new upload can take a few minutes to appear in the index pip reads, so a
+      # smoke test started straight after publishing would fail for the wrong reason.
+      - name: Wait for the release to be installable
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+          INDEX: ${{ steps.target.outputs.index }}
+        run: |
+          for attempt in $(seq 1 20); do
+            if python -m pip download --quiet --no-deps --disable-pip-version-check \
+                 --index-url "$INDEX" --dest "$RUNNER_TEMP/probe" "katabatic==$VERSION"; then
+              echo "katabatic==$VERSION is available (attempt $attempt)"
+              exit 0
+            fi
+            echo "Not available yet (attempt $attempt/20); waiting 30 s..."
+            sleep 30
+          done
+          echo "::error::katabatic==$VERSION did not appear on $INDEX within 10 minutes."
+          exit 1
+
+      - name: Run release smoke test
+        env:
+          SOURCE: ${{ inputs.source }}
+          VERSION: ${{ steps.target.outputs.version }}
+          EXTRAS: ${{ inputs.extras }}
+          MST: ${{ inputs.mst }}
+        run: |
+          args=(--source "$SOURCE" --version "$VERSION")
+          for extra in $EXTRAS; do
+            args+=(--extra "$extra")
+          done
+          if [ "$MST" = "true" ]; then
+            args+=(--mst)
+          fi
+          python scripts/release_smoke_test.py "${args[@]}"
