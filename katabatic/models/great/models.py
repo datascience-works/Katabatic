@@ -26,7 +26,6 @@ from .utils import (
     _convert_tokens_to_text,
     _get_column_distribution,
     _partial_df_to_promts,
-    bcolors,
 )
 
 logger = logging.getLogger(__name__)
@@ -430,10 +429,9 @@ class GReaT(Model):
                         )
 
                 except Exception as exc:
-                    print(f"{bcolors.FAIL}Sampling error: {exc}{bcolors.ENDC}")
-                    print(
-                        f"{bcolors.WARNING}Try guided_sampling=True, higher epochs, "
-                        f"or larger max_length.{bcolors.ENDC}"
+                    logger.error("Sampling error: %s", exc)
+                    logger.warning(
+                        "Try guided_sampling=True, higher epochs, or larger max_length."
                     )
                     break
 
@@ -528,7 +526,7 @@ class GReaT(Model):
                     pbar.update(1)
 
                 except Exception as exc:
-                    print(f"Error generating sample {i + 1}: {exc}")
+                    logger.error("Error generating sample %d: %s", i + 1, exc)
                     continue
 
         if synthetic_data:

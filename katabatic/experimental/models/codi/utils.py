@@ -3,6 +3,7 @@ Utility functions for the CoDi model.
 """
 
 import json
+import logging
 import math
 import random
 from typing import Any
@@ -13,6 +14,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from sklearn.preprocessing import LabelEncoder
+
+logger = logging.getLogger(__name__)
 
 
 def infer_schema(df: pd.DataFrame, categorical_threshold: int = 20) -> dict[str, Any]:
@@ -169,7 +172,7 @@ def get_device(device: str | torch.device | None = None) -> torch.device:
         resolved_device = device
     else:
         resolved_device = torch.device(device)
-    print("Device type used:", resolved_device)
+    logger.info("Device type used: %s", resolved_device)
     return resolved_device
 
 

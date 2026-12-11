@@ -47,18 +47,18 @@ def test_unknown_dimension_raises_at_construction():
         SyntheticEvaluationPipeline(dimensions=["not_a_real_dimension"])
 
 
-def test_warns_when_column_types_not_provided(capsys):
-    SyntheticEvaluationPipeline(dimensions=["fidelity"])
-    captured = capsys.readouterr()
-    assert "auto-detected" in captured.out.lower()
+def test_warns_when_column_types_not_provided(caplog):
+    with caplog.at_level("WARNING", logger="katabatic.pipeline.evaluation_pipeline"):
+        SyntheticEvaluationPipeline(dimensions=["fidelity"])
+    assert "auto-detected" in caplog.text.lower()
 
 
-def test_no_warning_when_column_types_provided(capsys):
-    SyntheticEvaluationPipeline(
-        dimensions=["fidelity"], categorical_cols=["cat"], continuous_cols=["num"]
-    )
-    captured = capsys.readouterr()
-    assert "auto-detected" not in captured.out.lower()
+def test_no_warning_when_column_types_provided(caplog):
+    with caplog.at_level("WARNING", logger="katabatic.pipeline.evaluation_pipeline"):
+        SyntheticEvaluationPipeline(
+            dimensions=["fidelity"], categorical_cols=["cat"], continuous_cols=["num"]
+        )
+    assert "auto-detected" not in caplog.text.lower()
 
 
 def test_run_full_non_stability_pipeline_and_saves_report(tmp_path):
@@ -85,17 +85,17 @@ def test_run_full_non_stability_pipeline_and_saves_report(tmp_path):
     assert (tmp_path / "t_evaluation_summary.csv").exists()
 
 
-def test_run_infers_target_col_from_last_column_with_warning(capsys):
+def test_run_infers_target_col_from_last_column_with_warning(caplog):
     real = _frame(seed=3)
     synth = _frame(seed=4)
     pipeline = SyntheticEvaluationPipeline(
         dimensions=["fidelity"], categorical_cols=["cat"], continuous_cols=["num"]
     )
-    pipeline.run(real, synth)
+    with caplog.at_level("WARNING", logger="katabatic.pipeline.evaluation_pipeline"):
+        pipeline.run(real, synth)
 
-    captured = capsys.readouterr()
-    assert "target_col not provided" in captured.out
-    assert "'label'" in captured.out
+    assert "target_col not provided" in caplog.text
+    assert "'label'" in caplog.text
 
 
 def test_run_with_stability_requires_model_and_dispatches_correctly():

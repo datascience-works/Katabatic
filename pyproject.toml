@@ -159,8 +159,14 @@ markers = [
 extend-exclude = ["**/*.md", "**/README.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"] #E: pycodestyle error, F: flake8 error, I: isort imports, UP: Upgrade syntax
+select = ["E", "F", "I", "UP", "T20"] #E: pycodestyle error, F: flake8 error, I: isort imports, UP: Upgrade syntax, T20: flake8-print (flags print()/pprint() in the katabatic/ package, see per-file-ignores below)
 ignore = ["E501"] #line-too-long. Currently prevents PRs. More effort required to fix across codebase.
+
+[tool.ruff.lint.per-file-ignores]
+# benchmarks/ and scripts/ are standalone CLI scripts meant to be read directly
+# in a terminal; print() there is appropriate and out of scope for #260.
+"benchmarks/**" = ["T20"]
+"scripts/**" = ["T20"]
 
 #separates directories like katabatic/datasets/ from HuggingFace datasets/ for isort.
 [tool.ruff.lint.isort]

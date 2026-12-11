@@ -1,3 +1,4 @@
+import logging
 import traceback
 import warnings
 
@@ -10,6 +11,8 @@ from katabatic.evaluate.privacy import PrivacyEvaluation
 from katabatic.evaluate.report.composite import EvaluationReport
 from katabatic.evaluate.stability import StabilityEvaluation
 from katabatic.evaluate.utility import UtilityEvaluation
+
+logger = logging.getLogger(__name__)
 
 _AVAILABLE_DIMENSIONS = [
     "fidelity",
@@ -92,8 +95,8 @@ class SyntheticEvaluationPipeline:
             )
 
         if categorical_cols is None or continuous_cols is None:
-            print(
-                "[WARNING] categorical_cols and/or continuous_cols not provided. "
+            logger.warning(
+                "categorical_cols and/or continuous_cols not provided. "
                 "Column types will be auto-detected from dtypes — this may be inaccurate "
                 "for integer-encoded categorical columns. Pass them explicitly for reliable results."
             )
@@ -135,10 +138,10 @@ class SyntheticEvaluationPipeline:
         """
         if target_col is None:
             target_col = real_data.columns[-1]
-            print(
-                f"[WARNING] target_col not provided. "
-                f"Assuming last column '{target_col}' is the target. "
-                f"Pass target_col explicitly if this is incorrect."
+            logger.warning(
+                "target_col not provided. Assuming last column '%s' is the target. "
+                "Pass target_col explicitly if this is incorrect.",
+                target_col,
             )
 
         self._validate_inputs(real_data, synthetic_data, target_col, model)
@@ -154,7 +157,7 @@ class SyntheticEvaluationPipeline:
         dimension_results = {}
 
         for dim in self.dimensions:
-            print(f"\nRunning {dim} evaluation...")
+            logger.info("Running %s evaluation...", dim)
             try:
                 # These dimensions operate on features only (no target column).
                 # Stability generates its own synthetic data internally so it
