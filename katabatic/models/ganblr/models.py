@@ -1,3 +1,4 @@
+import logging
 import os
 import pickle
 import random
@@ -14,6 +15,8 @@ from sklearn.preprocessing import LabelEncoder, OneHotEncoder, OrdinalEncoder
 from katabatic.models.base_model import Model
 
 from .utils import elr_loss, get_lr, sample, softmax_weight
+
+logger = logging.getLogger(__name__)
 
 
 class GANBLR(Model):
@@ -93,11 +96,10 @@ class GANBLR(Model):
         self.k = k
         self.batch_size = batch_size
         if verbose:
-            print("warmup run:")
+            logger.info("warmup run:")
 
         self._warmup_run(warmup_epochs, verbose=verbose)
         sample_size = min(2000, d.data_size)
-        # print("Datasize and min" , d.data_size)
         syn_data = self._sample(n_samples=sample_size, verbose=0)
         discriminator_label = np.hstack([np.ones(d.data_size), np.zeros(sample_size)])
         # [np.ones(d.data_size), np.zeros(d.data_size)])
@@ -119,10 +121,15 @@ class GANBLR(Model):
             syn_data = self._sample(n_samples=sample_size, verbose=0)
 
             if verbose:
-                print(
-                    f"Epoch {i + 1}/{epochs}: G_loss = {g_history['loss'][0]:.6f}, G_accuracy = {g_history['accuracy'][0]:.6f}, D_loss = {d_history['loss'][0]:.6f}, D_accuracy = {d_history['accuracy'][0]:.6f}"
+                logger.info(
+                    "Epoch %d/%d: G_loss=%.6f, G_accuracy=%.6f, D_loss=%.6f, D_accuracy=%.6f",
+                    i + 1,
+                    epochs,
+                    g_history["loss"][0],
+                    g_history["accuracy"][0],
+                    d_history["loss"][0],
+                    d_history["accuracy"][0],
                 )
-
         self.is_fitted = True
         return self
 
@@ -380,7 +387,7 @@ class GANBLR(Model):
         X = pd.read_csv(x_train_path)
         y_df = pd.read_csv(y_train_path)
         y = y_df.iloc[:, 0]
-        print(f"Loaded X shape: {X.shape}, y shape: {y.shape}")
+        logger.info("Loaded X shape: %s, y shape: %s", X.shape, y.shape)
 
         self.fit(
             X, y, k=2, epochs=epochs, batch_size=512
@@ -394,7 +401,7 @@ class GANBLR(Model):
         y_synth.to_csv(
             os.path.join(synthetic_dir, "y_synth.csv"), index=False, header=True
         )
-        print(f"\n Synthetic data saved to: {synthetic_dir}")
+        logger.info("Synthetic data saved to: %s", synthetic_dir)
 
         self._maybe_save_artifact_state(artifact_state_dir)
 
