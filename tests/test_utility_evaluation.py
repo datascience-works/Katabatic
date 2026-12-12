@@ -138,7 +138,7 @@ def test_score_skips_auc_for_multiclass():
     assert "auc" not in scores
 
 
-def test_score_handles_predict_proba_failure_gracefully(capsys):
+def test_score_handles_predict_proba_failure_gracefully(caplog):
     real = _binary_frame(n=30, seed=7)
     ev = UtilityEvaluation(real, real.copy(), target_col="label")
 
@@ -146,12 +146,12 @@ def test_score_handles_predict_proba_failure_gracefully(capsys):
     y = real["label"].values
     clf = LinearSVC(max_iter=2000, random_state=42)  # no predict_proba
     clf.fit(X, y)
-    scores = ev._score(clf, X, y, is_binary=True)
+    with caplog.at_level("WARNING", logger="katabatic.evaluate.utility.evaluation"):
+        scores = ev._score(clf, X, y, is_binary=True)
 
     assert "auc" not in scores
     assert "accuracy" in scores
-    captured = capsys.readouterr()
-    assert "AUC could not be computed" in captured.out
+    assert "AUC could not be computed" in caplog.text
 
 
 def test_aggregate_computes_mean_std_and_drops_empty_metrics():
@@ -194,11 +194,11 @@ def test_compute_score_clips_to_unit_interval():
     assert ev._compute_score(huge_negative_delta) == 1.0
 
 
-def test_print_summary_runs_without_error(capsys):
+def test_print_summary_runs_without_error(caplog):
     real = _binary_frame(seed=8)
     synth = _binary_frame(seed=9)
     ev = UtilityEvaluation(real, synth, target_col="label", n_folds=2)
-    ev.evaluate()
-    captured = capsys.readouterr()
-    assert "Utility Evaluation" in captured.out
-    assert "Classifier" in captured.out
+    with caplog.at_level("INFO", logger="katabatic.evaluate.utility.evaluation"):
+        ev.evaluate()
+    assert "Utility Evaluation" in caplog.text
+    assert "Classifier" in caplog.text

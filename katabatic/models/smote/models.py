@@ -5,6 +5,7 @@ Uses imbalanced-learn's SMOTE for synthetic oversampling
 
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 import time
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
     from katabatic.artifacts.base import ArtifactStore
     from katabatic.artifacts.refs import ModelRef
 
+logger = logging.getLogger(__name__)
+
 warnings.filterwarnings("ignore")
 
 
@@ -39,8 +42,8 @@ def adjust_k_neighbors(y_train: np.ndarray, k_neighbors: int) -> int:
 
     if min_class_size <= k_neighbors:
         adjusted_k = max(1, min_class_size - 1)
-        print(f"[SMOTE] Warning: Smallest class has {min_class_size} samples.")
-        print(f"[SMOTE] Adjusting k_neighbors from {k_neighbors} to {adjusted_k}")
+        logger.warning("Smallest class has %d samples.", min_class_size)
+        logger.warning("Adjusting k_neighbors from %d to %d", k_neighbors, adjusted_k)
         return adjusted_k
 
     return k_neighbors
@@ -363,11 +366,14 @@ class SMOTEModel(BaseModel):
 
         self.X_train = X_train
 
-        print(f"[{variant_label}] Initializing with k_neighbors={adjusted_k}...")
+        logger.info(
+            "[%s] Initializing with k_neighbors=%s...", variant_label, adjusted_k
+        )
 
-        print(
-            f"[{variant_label}] Ready to generate samples from "
-            f"{len(X_train)} training samples..."
+        logger.info(
+            "[%s] Ready to generate samples from %d training samples...",
+            variant_label,
+            len(X_train),
         )
 
         start_time = time.time()
@@ -379,7 +385,7 @@ class SMOTEModel(BaseModel):
 
         elapsed = time.time() - start_time
 
-        print(f"[{variant_label}] Generated samples in {elapsed:.2f} seconds.")
+        logger.info("[%s] Generated samples in %.2f seconds.", variant_label, elapsed)
 
         # Convert output to numpy so the existing Katabatic
         # saving/subsampling helpers continue to work.
@@ -403,11 +409,14 @@ class SMOTEModel(BaseModel):
             len(X_train),
         )
 
-        print(f"[{variant_label}] Generated {n_synthetic} new synthetic samples...")
+        logger.info(
+            "[%s] Generated %d new synthetic samples...", variant_label, n_synthetic
+        )
 
-        print(
-            f"[{variant_label}] Returning {len(X_final)} total samples "
-            "(original size after resampling)..."
+        logger.info(
+            "[%s] Returning %d total samples (original size after resampling)...",
+            variant_label,
+            len(X_final),
         )
 
         synth_dir = resolve_synth_dir(
@@ -435,10 +444,11 @@ class SMOTEModel(BaseModel):
             n_returned=len(X_final),
         )
 
-        print(
-            f"[{variant_label}] Synthetic data saved:\n"
-            f"  X -> {x_path_out}\n"
-            f"  y -> {y_path_out}"
+        logger.info(
+            "[%s] Synthetic data saved: X -> %s, y -> %s",
+            variant_label,
+            x_path_out,
+            y_path_out,
         )
 
         self._maybe_save_artifact_state(artifact_state_dir)

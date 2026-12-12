@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pickle
 
@@ -10,6 +11,8 @@ from katabatic.artifacts import ArtifactStore, ModelRef
 from katabatic.models.base_model import Model as BaseModel
 
 from .utils import KDEModel
+
+logger = logging.getLogger(__name__)
 
 
 class KDESynthesizer(BaseModel):
@@ -178,7 +181,7 @@ class KDESynthesizer(BaseModel):
         ) as f:
             json.dump(meta, f, indent=2)
 
-        print(f"[KDE] Synthetic data saved:\n  X -> {x_path_out}\n  y -> {y_path_out}")
+        logger.info("Synthetic data saved:  X -> %s, y -> %s", x_path_out, y_path_out)
 
         self._maybe_save_artifact_state(artifact_state_dir)
 

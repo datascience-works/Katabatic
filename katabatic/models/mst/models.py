@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 from typing import Any
@@ -15,6 +16,8 @@ from katabatic.models.mst.utils import (
     save_metadata,
     save_synthetic_data,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class MSTModel(BaseModel):
@@ -265,10 +268,10 @@ class MSTModel(BaseModel):
 
         self._apply_opendp_compatibility_patch()
 
-        print(
-            "[MST] Initializing with "
-            f"epsilon={self.epsilon}, "
-            f"delta={self._resolved_delta}..."
+        logger.info(
+            "Initializing with epsilon=%s, delta=%s...",
+            self.epsilon,
+            self._resolved_delta,
         )
 
         self.synthesizer = Synthesizer.create(
@@ -315,7 +318,7 @@ class MSTModel(BaseModel):
             n_generated=n_generated,
         )
 
-        print(f"[MST] Synthetic data saved:\n  X -> {x_path}\n  y -> {y_path}")
+        logger.info("Synthetic data saved: X -> %s, y -> %s", x_path, y_path)
 
         self._maybe_save_artifact_state(artifact_state_dir)
 

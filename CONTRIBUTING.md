@@ -293,6 +293,10 @@ versioned under `artifacts/` via `LocalArtifactStore`).
 - **Single responsibility**: keep models, pipelines, and evaluations loosely coupled — inject the model into the pipeline rather than hard-coding it.
 - **Reproducibility**: use fixed random seeds in tests and examples.
 - **Performance**: prefer vectorized NumPy/Pandas operations for large datasets; be mindful of memory with in-memory synthetic data generation.
+- **Logging**: use `logger = logging.getLogger(__name__)` in every module; never
+  `print()` in library code (`katabatic/`), and never call `logging.basicConfig()`
+  inside a module — only the application entry point configures output, via
+  `setup_logging()` in [logging_config.py](katabatic/logging_config.py).
 
 ## Troubleshooting
 

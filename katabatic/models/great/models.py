@@ -26,8 +26,9 @@ from .utils import (
     _convert_tokens_to_text,
     _get_column_distribution,
     _partial_df_to_promts,
-    bcolors,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class GReaT(Model):
@@ -253,11 +254,11 @@ class GReaT(Model):
         self._update_column_information(df)
         self._update_conditional_information(df, conditional_col)
 
-        logging.info("Converting dataframe into HuggingFace dataset...")
+        logger.info("Converting dataframe into HuggingFace dataset...")
         great_ds = GReaTDataset.from_pandas(df)
         great_ds.set_tokenizer(self.tokenizer, self.float_precision)
 
-        logging.info("Creating GReaT trainer...")
+        logger.info("Creating GReaT trainer...")
         training_args = TrainingArguments(
             output_dir=self.experiment_dir,
             num_train_epochs=self.epochs,
@@ -274,7 +275,7 @@ class GReaT(Model):
             data_collator=GReaTDataCollator(self.tokenizer),
         )
 
-        logging.info("Starting GReaT training...")
+        logger.info("Starting GReaT training...")
         great_trainer.train(resume_from_checkpoint=resume_from_checkpoint)
 
         self._trainer = great_trainer
@@ -428,10 +429,9 @@ class GReaT(Model):
                         )
 
                 except Exception as exc:
-                    print(f"{bcolors.FAIL}Sampling error: {exc}{bcolors.ENDC}")
-                    print(
-                        f"{bcolors.WARNING}Try guided_sampling=True, higher epochs, "
-                        f"or larger max_length.{bcolors.ENDC}"
+                    logger.error("Sampling error: %s", exc)
+                    logger.warning(
+                        "Try guided_sampling=True, higher epochs, or larger max_length."
                     )
                     break
 
@@ -526,7 +526,7 @@ class GReaT(Model):
                     pbar.update(1)
 
                 except Exception as exc:
-                    print(f"Error generating sample {i + 1}: {exc}")
+                    logger.error("Error generating sample %d: %s", i + 1, exc)
                     continue
 
         if synthetic_data:
