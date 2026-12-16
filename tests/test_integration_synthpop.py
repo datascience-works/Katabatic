@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from katabatic.artifacts import LocalArtifactStore
+from katabatic.artifacts.refs import ModelRef
 from katabatic.models.base_model import EVALUATION_DIMENSIONS
 from katabatic.models.synthpop.models import SynthPop
 from katabatic.pipeline.train_test_split.pipeline import TrainTestSplitPipeline
@@ -81,3 +82,33 @@ def test_synthpop_artifact_pipeline_smoke(tmp_path, tiny_binary_csv):
     report = reloaded.evaluate(train_df, target_col="y")
     assert set(report.dimension_scores) == set(EVALUATION_DIMENSIONS)
     assert all(0.0 <= v <= 1.0 for v in report.dimension_scores.values())
+
+
+@pytest.mark.integration
+@pytest.mark.synthpop
+def test_synthpop_continuous_target_survives_reload(tmp_path):
+    train = pd.DataFrame(
+        {"feature": range(40), "target": [value / 10 + 0.05 for value in range(40)]}
+    )
+    data_dir = tmp_path / "training"
+    data_dir.mkdir()
+    train.to_csv(data_dir / "train_full.csv", index=False)
+
+    store = LocalArtifactStore(tmp_path / "artifacts")
+    ref = ModelRef("synthpop", "continuous_target", "v1", "test")
+    model = SynthPop(seed=42)
+    model.train(
+        str(data_dir),
+        synthetic_dir=str(tmp_path / "synthetic"),
+        artifact_state_dir=str(store.open_path(ref.state_relpath)),
+    )
+
+    sample = model.sample(20)
+    assert sample.shape == (20, 2)
+    assert sample.columns.equals(train.columns)
+    assert pd.api.types.is_float_dtype(sample["target"])
+    assert sample["target"].notna().all()
+    assert sample["target"].mod(1).ne(0).all()
+
+    reloaded = SynthPop.load_from_ref(store, ref)
+    pd.testing.assert_frame_equal(reloaded.sample(20), sample)
