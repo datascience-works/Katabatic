@@ -148,7 +148,7 @@ def test_encode_dataframe_with_and_without_reference():
     assert pd.api.types.is_numeric_dtype(encoded_with_ref["cat"])
 
 
-def test_print_summary_red_flags_high_discriminator_accuracy(capsys):
+def test_print_summary_red_flags_high_discriminator_accuracy(caplog):
     real = _frame(seed=12)
     synth = pd.DataFrame(
         {
@@ -158,18 +158,18 @@ def test_print_summary_red_flags_high_discriminator_accuracy(capsys):
         }
     )
     ev = ConsistencyEvaluation(real, synth, target_col="label", n_folds=2)
-    results = ev.evaluate()
+    with caplog.at_level("INFO", logger="katabatic.evaluate.consistency.evaluation"):
+        results = ev.evaluate()
 
-    captured = capsys.readouterr()
-    assert "Consistency Evaluation" in captured.out
+    assert "Consistency Evaluation" in caplog.text
     if results["discriminator_accuracy"] > 0.70:
-        assert "RED FLAG" in captured.out
+        assert "RED FLAG" in caplog.text
 
 
-def test_print_summary_no_constraints_message(capsys):
+def test_print_summary_no_constraints_message(caplog):
     real = _frame(seed=13)
     synth = real.copy()
     ev = ConsistencyEvaluation(real, synth, target_col="label", n_folds=2)
-    ev.evaluate()
-    captured = capsys.readouterr()
-    assert "No constraints defined" in captured.out
+    with caplog.at_level("INFO", logger="katabatic.evaluate.consistency.evaluation"):
+        ev.evaluate()
+    assert "No constraints defined" in caplog.text

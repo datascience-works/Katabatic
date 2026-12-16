@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import pickle
 from dataclasses import dataclass, field
@@ -14,6 +15,8 @@ from katabatic.artifacts.refs import ModelRef
 from katabatic.models.base_model import Model
 
 from .utils import ensure_dir, load_train_df, split_x_y, try_align_columns
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Internal ARF engine (pure sklearn/numpy — no arfpy dependency)
@@ -95,19 +98,18 @@ class _ARFEngine:
             self._rf = rf
 
             if self.verbose:
-                print(f"[ARF] iter={iteration + 1:02d} OOB accuracy={oob_acc:.4f}")
-
+                logger.info("iter=%02d OOB accuracy=%.4f", iteration + 1, oob_acc)
             # Convergence: forest barely better than chance.
             if oob_acc <= 0.5 + self.delta:
                 if self.verbose:
-                    print(f"[ARF] Converged at iteration {iteration + 1}.")
+                    logger.info("Converged at iteration %d.", iteration + 1)
                 break
 
             # Early stop: no improvement from last round.
             if prev_oob is not None and oob_acc >= prev_oob:
                 if self.verbose:
-                    print(
-                        f"[ARF] No improvement at iteration {iteration + 1}, stopping."
+                    logger.info(
+                        "No improvement at iteration %d, stopping.", iteration + 1
                     )
                 break
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import os
 import pickle
 from typing import Any
@@ -22,6 +23,8 @@ from .utils import (
     infer_schema,
     sample_conditions,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _try_import(module: str):
@@ -513,9 +516,7 @@ class CTGANModel(BaseModel):
         with open(os.path.join(synth_dir, "metadata.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2)
 
-        print(
-            f"[CTGAN] Synthetic data saved:\n  X -> {x_path_out}\n  y -> {y_path_out}"
-        )
+        logger.info("Synthetic data saved: X -> %s, y -> %s", x_path_out, y_path_out)
 
         self._maybe_save_artifact_state(artifact_state_dir)
 

@@ -8,6 +8,7 @@ loss (KL prior, discriminator-feature reconstruction, adversarial loss).
 
 from __future__ import annotations
 
+import logging
 import random
 from dataclasses import dataclass, field
 
@@ -16,6 +17,8 @@ import pandas as pd
 import torch
 import torch.nn.functional as F
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -375,9 +378,13 @@ def train_vaegan(
             n_batches += 1
 
         avg = {k: v / max(1, n_batches) for k, v in epoch_losses.items()}
-        print(
-            f"[tvaegan] epoch {epoch + 1}/{cfg.epochs} "
-            f"prior={avg['prior']:.4f} dis_like={avg['dis_like']:.4f} gan={avg['gan']:.4f}"
+        logger.info(
+            "epoch %d/%d prior=%.4f dis_like=%.4f gan=%.4f",
+            epoch + 1,
+            cfg.epochs,
+            avg["prior"],
+            avg["dis_like"],
+            avg["gan"],
         )
 
     return encoder, decoder_generator, discriminator

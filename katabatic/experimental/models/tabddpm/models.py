@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import random
 from collections.abc import Sequence
@@ -14,6 +15,8 @@ from sklearn.preprocessing import LabelEncoder
 from torch.utils.data import DataLoader, TensorDataset
 
 from katabatic.models.base_model import Model
+
+logger = logging.getLogger(__name__)
 
 # Core TabDDPM pieces (prefer external package; fallback to local utils)
 try:  # pragma: no cover - import guard
@@ -506,7 +509,9 @@ class Tabddpm(Model):
             if (step + 1) % 100 == 0:
                 lm = float(loss_multi.detach().item())
                 lg = float(loss_gauss.detach().item())
-                print(f"Step {step + 1}/{steps} | MLoss: {lm:.4f} | GLoss: {lg:.4f}")
+                logger.info(
+                    "Step %d/%d | MLoss: %.4f | GLoss: %.4f", step + 1, steps, lm, lg
+                )
 
         if self._cfg["use_ema"]:
             # swap EMA weights into diffusion's denoiser for downstream sampling/eval

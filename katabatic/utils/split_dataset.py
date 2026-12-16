@@ -1,4 +1,5 @@
 import argparse
+import logging
 import os
 import random
 
@@ -7,6 +8,8 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 
 from katabatic.utils.train_test_consistency import sanity_check_train_test
+
+logger = logging.getLogger(__name__)
 
 
 def compute_train_test_split(
@@ -47,7 +50,7 @@ def split_dataset(input_csv, output_dir, test_size=0.2, seed=42, *args, **kwargs
 
     # Load data
     df = pd.read_csv(input_csv)
-    print(f"Loaded data with shape: {df.shape}")
+    logger.info("Loaded data with shape: %s", df.shape)
 
     df_train, df_test, X_train, y_train, X_test, y_test = compute_train_test_split(
         df, test_size=test_size, seed=seed
@@ -56,20 +59,20 @@ def split_dataset(input_csv, output_dir, test_size=0.2, seed=42, *args, **kwargs
     # Save full datasets
     df_train.to_csv(os.path.join(output_dir, "train_full.csv"), index=False)
     df_test.to_csv(os.path.join(output_dir, "test_full.csv"), index=False)
-    print("Saved train/test full data")
-    print(f"Train size: {df_train.shape}, Test size: {df_test.shape}")
+    logger.info("Saved train/test full data")
+    logger.info("Train size: %s, Test size: %s", df_train.shape, df_test.shape)
 
     # Print class distribution to confirm stratification
-    print("Train label distribution:\n", y_train.value_counts(normalize=True))
-    print("Test label distribution:\n", y_test.value_counts(normalize=True))
+    logger.info("Train label distribution:\n%s", y_train.value_counts(normalize=True))
+    logger.info("Test label distribution:\n%s", y_test.value_counts(normalize=True))
 
     X_train.to_csv(os.path.join(output_dir, "x_train.csv"), index=False)
     y_train.to_csv(os.path.join(output_dir, "y_train.csv"), index=False, header=True)
     X_test.to_csv(os.path.join(output_dir, "x_test.csv"), index=False)
     y_test.to_csv(os.path.join(output_dir, "y_test.csv"), index=False, header=True)
-    print("Saved X/y split")
-    print("Training shape:", X_train.shape, y_train.shape)
-    print("Test shape:", X_test.shape, y_test.shape)
+    logger.info("Saved X/y split")
+    logger.info("Training shape: %s %s", X_train.shape, y_train.shape)
+    logger.info("Test shape: %s %s", X_test.shape, y_test.shape)
 
 
 def split_dataset_presplit(
@@ -95,23 +98,27 @@ def split_dataset_presplit(
     y_train.name = label_name
     y_test.name = label_name
 
-    print(f"Loaded presplit train {df_train.shape}, test {df_test.shape}")
+    logger.info("Loaded presplit train %s, test %s", df_train.shape, df_test.shape)
 
     df_train.to_csv(os.path.join(output_dir, "train_full.csv"), index=False)
     df_test.to_csv(os.path.join(output_dir, "test_full.csv"), index=False)
-    print("Saved train/test full data")
+    logger.info("Saved train/test full data")
 
-    print("Train label distribution:\n", y_train.value_counts(normalize=True))
-    print("Test label distribution:\n", y_test.value_counts(normalize=True))
+    logger.info("Train label distribution:\n%s", y_train.value_counts(normalize=True))
+    logger.info("Test label distribution:\n%s", y_test.value_counts(normalize=True))
 
     X_train.to_csv(os.path.join(output_dir, "x_train.csv"), index=False)
     y_train.to_csv(os.path.join(output_dir, "y_train.csv"), index=False, header=True)
     X_test.to_csv(os.path.join(output_dir, "x_test.csv"), index=False)
     y_test.to_csv(os.path.join(output_dir, "y_test.csv"), index=False, header=True)
-    print("Saved X/y split")
+    logger.info("Saved X/y split")
 
 
 if __name__ == "__main__":
+    from katabatic.logging_config import setup_logging
+
+    setup_logging()
+
     parser = argparse.ArgumentParser(
         description="Split dataset for benchmarking tabular data generation models"
     )
