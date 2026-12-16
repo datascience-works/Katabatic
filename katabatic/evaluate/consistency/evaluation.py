@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
@@ -6,6 +8,8 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.preprocessing import LabelEncoder
 
 from katabatic.evaluate.base_evaluation import Evaluation
+
+logger = logging.getLogger(__name__)
 
 
 class ConsistencyEvaluation(Evaluation):
@@ -226,30 +230,36 @@ class ConsistencyEvaluation(Evaluation):
         return df
 
     def _print_summary(self, results):
-        print("\n=== Consistency Evaluation ===")
-        print(f"Overall consistency score: {results['consistency_score']:.4f}")
+        logger.info("=== Consistency Evaluation ===")
+        logger.info("Overall consistency score: %.4f", results["consistency_score"])
 
         acc = results["discriminator_accuracy"]
         flag = "  [RED FLAG - model is easily detectable]" if acc > 0.70 else ""
-        print(f"\nDiscriminator accuracy: {acc:.4f}{flag}")
-        print(
-            f"Discriminator score:    {results['discriminator_score']:.4f}  (target ~1.0, i.e. accuracy ~0.5)"
+        logger.info("Discriminator accuracy: %.4f%s", acc, flag)
+        logger.info(
+            "Discriminator score: %.4f  (target ~1.0, i.e. accuracy ~0.5)",
+            results["discriminator_score"],
         )
 
         if results["constraint_violations"]:
-            print("\nConstraint violations:")
+            logger.info("Constraint violations:")
             for constraint, rate in results["constraint_violations"].items():
                 if constraint != "overall_violation_rate":
-                    print(f"  {constraint:<40} {rate * 100:.1f}%")
-            print(
-                f"  {'Overall violation rate':<40} {results['constraint_violations']['overall_violation_rate'] * 100:.1f}%"
+                    logger.info("  %-40s %.1f%%", constraint, rate * 100)
+            logger.info(
+                "  %-40s %.1f%%",
+                "Overall violation rate",
+                results["constraint_violations"]["overall_violation_rate"] * 100,
             )
-            print(f"  Constraint score: {results['constraint_score']:.4f}")
+            logger.info("  Constraint score: %.4f", results["constraint_score"])
         else:
-            print("\nNo constraints defined — constraint check skipped.")
+            logger.info("No constraints defined — constraint check skipped.")
 
         if results["feature_importance_spearman"] is not None:
-            print(
-                f"\nFeature importance Spearman correlation: {results['feature_importance_spearman']:.4f}"
+            logger.info(
+                "Feature importance Spearman correlation: %.4f",
+                results["feature_importance_spearman"],
             )
-            print("  (1.0 = identical feature rankings, 0.0 = completely different)")
+            logger.info(
+                "  (1.0 = identical feature rankings, 0.0 = completely different)"
+            )

@@ -103,14 +103,14 @@ def test_no_shared_columns_yields_nan_distance_and_zero_rates():
     assert results["near_duplicate_rate"] == 0.0
 
 
-def test_print_summary_warns_on_high_duplicate_rates(capsys):
+def test_print_summary_warns_on_high_duplicate_rates(caplog):
     real = pd.DataFrame({"num": [1.0, 2.0, 3.0]})
     synth = real.copy()
     ev = PrivacyEvaluation(real, synth, categorical_cols=[], continuous_cols=["num"])
-    ev.evaluate()
-    captured = capsys.readouterr()
-    assert "Privacy Evaluation" in captured.out
-    assert "possible memorisation" in captured.out.lower()
+    with caplog.at_level("INFO", logger="katabatic.evaluate.privacy.evaluation"):
+        ev.evaluate()
+    assert "Privacy Evaluation" in caplog.text
+    assert "possible memorisation" in caplog.text.lower()
 
 
 @pytest.mark.parametrize("column_types", ["auto", "partial"])

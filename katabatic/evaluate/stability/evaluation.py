@@ -1,9 +1,13 @@
+import logging
+
 import numpy as np
 import pandas as pd
 
 from katabatic.evaluate.base_evaluation import Evaluation
 from katabatic.evaluate.diversity.evaluation import DiversityEvaluation
 from katabatic.evaluate.fidelity.evaluation import FidelityEvaluation
+
+logger = logging.getLogger(__name__)
 
 # A std of 0 gives score 1.0; at or above this threshold the score hits 0.0
 _STD_CEILING = 0.10
@@ -64,12 +68,13 @@ class StabilityEvaluation(Evaluation):
         run_details = []
 
         for i, seed in enumerate(self.seeds):
-            print(f"  [Stability] run {i + 1}/{self.n_runs}  (seed={seed})")
+            logger.info("[Stability] run %d/%d (seed=%s)", i + 1, self.n_runs, seed)
 
             synth = self._sample(seed)
             if synth is None:
-                print(
-                    f"  [Stability] WARNING: sample() returned None for seed={seed}, skipping run."
+                logger.warning(
+                    "[Stability] sample() returned None for seed=%s, skipping run.",
+                    seed,
                 )
                 continue
 
@@ -135,8 +140,8 @@ class StabilityEvaluation(Evaluation):
             # All runs will be identical on deterministic models, producing std=0
             # and a misleadingly perfect stability score. A warning is printed once.
             if not getattr(self, "_unseeded_warned", False):
-                print(
-                    "  [Stability] WARNING: model.sample() does not accept a 'seed' argument. "
+                logger.warning(
+                    "[Stability] model.sample() does not accept a 'seed' argument. "
                     "All stability runs will use unseeded sampling. On deterministic models this "
                     "produces std=0 and a stability_score=1.0 that does not reflect true stability. "
                     "Implement sample(n, seed=int) in your model for meaningful stability results."
@@ -145,10 +150,10 @@ class StabilityEvaluation(Evaluation):
             try:
                 result = self.model.sample(self.n_samples)
             except Exception as e:
-                print(f"  [Stability] model.sample() raised: {e}")
+                logger.warning("[Stability] model.sample() raised: %s", e)
                 return None
         except Exception as e:
-            print(f"  [Stability] model.sample() raised: {e}")
+            logger.warning("[Stability] model.sample() raised: %s", e)
             return None
 
         if result is None:
@@ -165,27 +170,42 @@ class StabilityEvaluation(Evaluation):
         return synth[shared]
 
     def _print_summary(self, results):
-        print("\n=== Stability Evaluation ===")
-        print(f"Runs completed: {results['n_runs']}   seeds: {results['seeds']}")
-        print(f"\n{'Run':<6} {'Seed':<8} {'Fidelity':<12} {'Diversity':<12}")
-        print("-" * 40)
+        logger.info("=== Stability Evaluation ===")
+        logger.info(
+            "Runs completed: %s   seeds: %s", results["n_runs"], results["seeds"]
+        )
+        logger.info("%-6s %-8s %-12s %-12s", "Run", "Seed", "Fidelity", "Diversity")
+        logger.info("-" * 40)
         for i, r in enumerate(results["per_run_scores"]):
-            print(
-                f"{i + 1:<6} {r['seed']:<8} {r['fidelity_score']:<12.4f} {r['diversity_score']:<12.4f}"
+            logger.info(
+                "%-6d %-8s %-12.4f %-12.4f",
+                i + 1,
+                r["seed"],
+                r["fidelity_score"],
+                r["diversity_score"],
             )
-        print("-" * 40)
-        print(
-            f"{'Mean':<6} {'':<8} {results['mean_scores'].get('fidelity', '-'):<12} {results['mean_scores'].get('diversity', '-'):<12}"
+        logger.info("-" * 40)
+        logger.info(
+            "%-6s %-8s %-12s %-12s",
+            "Mean",
+            "",
+            results["mean_scores"].get("fidelity", "-"),
+            results["mean_scores"].get("diversity", "-"),
         )
-        print(
-            f"{'Std':<6} {'':<8} {results['std_scores'].get('fidelity', '-'):<12} {results['std_scores'].get('diversity', '-'):<12}"
+        logger.info(
+            "%-6s %-8s %-12s %-12s",
+            "Std",
+            "",
+            results["std_scores"].get("fidelity", "-"),
+            results["std_scores"].get("diversity", "-"),
         )
-        print(
-            f"\nAverage std across dimensions: {results['avg_std']:.4f}  (target < 0.05)"
+        logger.info(
+            "Average std across dimensions: %.4f  (target < 0.05)",
+            results["avg_std"],
         )
         flag = (
             "  [WARNING] High variance — model is unstable."
             if results["avg_std"] >= 0.05
             else "  [OK]"
         )
-        print(f"Stability score: {results['stability_score']:.4f}{flag}")
+        logger.info("Stability score: %.4f%s", results["stability_score"], flag)

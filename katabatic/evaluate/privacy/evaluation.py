@@ -1,9 +1,13 @@
+import logging
+
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import LabelEncoder
 
 from katabatic.evaluate.base_evaluation import Evaluation
 from katabatic.utils.column_types import get_column_types, is_numerical
+
+logger = logging.getLogger(__name__)
 
 
 class PrivacyEvaluation(Evaluation):
@@ -260,22 +264,23 @@ class PrivacyEvaluation(Evaluation):
         return float(near) / len(synth_norm)
 
     def _print_summary(self, results):
-        print("\n=== Privacy Evaluation ===")
-        print(f"Overall privacy score: {results['privacy_score']:.4f}")
-
-        print(
-            f"\nNNDR (mean ratio d1/d2):      {results['mean_nndr']:.4f}  (1.0 = fully private, 0.0 = memorised)"
+        logger.info("=== Privacy Evaluation ===")
+        logger.info("Overall privacy score: %.4f", results["privacy_score"])
+        logger.info(
+            "NNDR (mean ratio d1/d2): %.4f  (1.0 = fully private, 0.0 = memorised)",
+            results["mean_nndr"],
         )
-        print(f"NNDR score:                   {results['nndr_score']:.4f}")
-
-        print(
-            f"\nExact duplicate rate:         {results['exact_duplicate_rate'] * 100:.2f}%"
+        logger.info("NNDR score: %.4f", results["nndr_score"])
+        logger.info(
+            "Exact duplicate rate: %.2f%%", results["exact_duplicate_rate"] * 100
         )
-        print(
-            f"Near-duplicate rate (<{self.near_dup_threshold}):  {results['near_duplicate_rate'] * 100:.2f}%"
+        logger.info(
+            "Near-duplicate rate (<%s): %.2f%%",
+            self.near_dup_threshold,
+            results["near_duplicate_rate"] * 100,
         )
 
         if results["exact_duplicate_rate"] > 0.01:
-            print("  [WARNING] Exact duplicates detected — possible memorisation.")
+            logger.warning("Exact duplicates detected — possible memorisation.")
         if results["near_duplicate_rate"] > 0.05:
-            print("  [WARNING] High near-duplicate rate — review model privacy.")
+            logger.warning("High near-duplicate rate — review model privacy.")

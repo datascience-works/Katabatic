@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,8 @@ from .utils import (
 if TYPE_CHECKING:
     from katabatic.artifacts.base import ArtifactStore
     from katabatic.artifacts.refs import ModelRef
+
+logger = logging.getLogger(__name__)
 
 
 class TabSyn(BaseModel):
@@ -167,14 +170,15 @@ class TabSyn(BaseModel):
                 # 2) reorder columns to match exactly (defensive; ensures identical order)
                 x_synth = x_synth.reindex(columns=real_cols)
             else:
-                print(
-                    f"[TabSyn] Warning: feature count mismatch: "
-                    f"synthetic={x_synth.shape[1]} vs real={len(real_cols)}. "
-                    "Leaving synthetic column names as-is."
+                logger.warning(
+                    "Feature count mismatch: synthetic=%d vs real=%d. "
+                    "Leaving synthetic column names as-is.",
+                    x_synth.shape[1],
+                    len(real_cols),
                 )
         except Exception as e:
-            print(
-                f"[TabSyn] Warning: could not align feature names using {real_x_train_path}: {e}"
+            logger.warning(
+                "Could not align feature names using %s: %s", real_x_train_path, e
             )
 
         # 5) Write CSVs that TSTR expects
@@ -182,7 +186,7 @@ class TabSyn(BaseModel):
         y_path = os.path.join(synth_dir, "y_synth.csv")
         x_synth.to_csv(x_path, index=False)
         y_synth.to_csv(y_path, index=False, header=True)
-        print(f"[TabSyn] Synthetic data saved:\n  X -> {x_path}\n  y -> {y_path}")
+        logger.info("Synthetic data saved: X -> %s, y -> %s", x_path, y_path)
 
         self._maybe_save_artifact_state(artifact_state_dir)
 

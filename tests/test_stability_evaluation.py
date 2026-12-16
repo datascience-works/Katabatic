@@ -86,7 +86,7 @@ def test_default_seeds_and_n_samples(real_data):
     assert ev.n_samples == len(real_data)
 
 
-def test_unseeded_model_falls_back_and_warns(real_data, capsys):
+def test_unseeded_model_falls_back_and_warns(real_data, caplog):
     ev = StabilityEvaluation(
         real_data,
         _UnseededModel(real_data),
@@ -95,21 +95,21 @@ def test_unseeded_model_falls_back_and_warns(real_data, capsys):
         categorical_cols=["cat"],
         continuous_cols=["num"],
     )
-    results = ev.evaluate()
+    with caplog.at_level("INFO", logger="katabatic.evaluate.stability.evaluation"):
+        results = ev.evaluate()
 
-    captured = capsys.readouterr()
-    assert "does not accept a 'seed' argument" in captured.out
+    assert "does not accept a 'seed' argument" in caplog.text
     # Deterministic model -> identical runs -> std 0 -> perfect stability.
     assert results["stability_score"] == 1.0
 
 
-def test_model_raising_is_skipped(real_data, capsys):
+def test_model_raising_is_skipped(real_data, caplog):
     ev = StabilityEvaluation(real_data, _FailingModel(), n_runs=2, seeds=[0, 1])
-    results = ev.evaluate()
+    with caplog.at_level("INFO", logger="katabatic.evaluate.stability.evaluation"):
+        results = ev.evaluate()
 
     assert results == {"stability_score": 0.0, "error": "All sampling runs failed."}
-    captured = capsys.readouterr()
-    assert "model.sample() raised" in captured.out
+    assert "model.sample() raised" in caplog.text
 
 
 def test_model_returning_none_is_skipped(real_data):
@@ -118,14 +118,14 @@ def test_model_returning_none_is_skipped(real_data):
     assert results == {"stability_score": 0.0, "error": "All sampling runs failed."}
 
 
-def test_unseeded_fallback_that_also_raises_is_skipped(real_data, capsys):
+def test_unseeded_fallback_that_also_raises_is_skipped(real_data, caplog):
     ev = StabilityEvaluation(real_data, _UnseededAndFailingModel(), n_runs=1, seeds=[0])
-    results = ev.evaluate()
+    with caplog.at_level("INFO", logger="katabatic.evaluate.stability.evaluation"):
+        results = ev.evaluate()
 
     assert results == {"stability_score": 0.0, "error": "All sampling runs failed."}
-    captured = capsys.readouterr()
-    assert "does not accept a 'seed' argument" in captured.out
-    assert "model.sample() raised: still broken" in captured.out
+    assert "does not accept a 'seed' argument" in caplog.text
+    assert "model.sample() raised: still broken" in caplog.text
 
 
 def test_model_returning_wrong_type_raises(real_data):
@@ -153,7 +153,7 @@ def test_sample_aligns_extra_columns_to_real_data(real_data):
     assert list(synth.columns) == ["cat", "num"]
 
 
-def test_print_summary_runs_without_error(real_data, capsys):
+def test_print_summary_runs_without_error(real_data, caplog):
     ev = StabilityEvaluation(
         real_data,
         _SeededModel(real_data),
@@ -162,7 +162,7 @@ def test_print_summary_runs_without_error(real_data, capsys):
         categorical_cols=["cat"],
         continuous_cols=["num"],
     )
-    ev.evaluate()
-    captured = capsys.readouterr()
-    assert "Stability Evaluation" in captured.out
-    assert "Runs completed" in captured.out
+    with caplog.at_level("INFO", logger="katabatic.evaluate.stability.evaluation"):
+        ev.evaluate()
+    assert "Stability Evaluation" in caplog.text
+    assert "Runs completed" in caplog.text

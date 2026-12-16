@@ -1,3 +1,4 @@
+import logging
 import os
 import warnings
 from typing import Any
@@ -8,6 +9,8 @@ import pandas as pd
 from katabatic.models.base_model import Model
 
 from .utils import DataTransformer, PrivacyMechanism, save_metadata, set_global_seed
+
+logger = logging.getLogger(__name__)
 
 
 class PATEGAN(Model):
@@ -361,8 +364,10 @@ class PATEGAN(Model):
         self._n_train_rows = n_samples
 
         if verbose:
-            print(f"Training PATE-GAN with ε={self.epsilon}, δ={self.delta}")
-            print(f"Teachers: {self.num_teachers}, Iterations: {self.niter}")
+            logger.info(
+                "Training PATE-GAN with epsilon=%s, delta=%s", self.epsilon, self.delta
+            )
+            logger.info("Teachers: %s, Iterations: %s", self.num_teachers, self.niter)
 
         # Setup progress tracking
         try:
@@ -426,12 +431,16 @@ class PATEGAN(Model):
 
             # Print progress (only if not using tqdm)
             if print_every is not None and it % print_every == 0:
-                print(
-                    f"Iter {it}/{self.niter}: D_loss={D_loss_curr:.4f}, G_loss={G_loss_curr:.4f}"
+                logger.info(
+                    "Iter %d/%d: D_loss=%.4f, G_loss=%.4f",
+                    it,
+                    self.niter,
+                    D_loss_curr,
+                    G_loss_curr,
                 )
 
         if verbose:
-            print("Training completed!")
+            logger.info("Training completed!")
 
         self.is_fitted = True
         return self
@@ -456,7 +465,7 @@ class PATEGAN(Model):
         n = n_samples if n_samples is not None else self._n_train_rows
 
         if conditional is not None:
-            print("Warning: Conditional sampling not yet implemented for PATE-GAN")
+            logger.warning("Conditional sampling not yet implemented for PATE-GAN")
 
         # Generate in batches to avoid memory issues
         all_samples = []
@@ -564,24 +573,28 @@ class PATEGAN(Model):
             original_classes = y_train.unique()
             y_train_remapped = self._y_label_encoder.fit_transform(y_train)
             y_train = pd.Series(y_train_remapped, name=self._target_col_name)
-            print(
-                f"Remapped y classes: {sorted(original_classes)} -> {sorted(self._y_label_encoder.transform(original_classes))}"
+            logger.info(
+                "Remapped y classes: %s -> %s",
+                sorted(original_classes),
+                sorted(self._y_label_encoder.transform(original_classes)),
             )
 
-        print(f"Loaded training data: X shape={X_train.shape}", end="")
         if y_train is not None:
-            print(
-                f", y shape={y_train.shape if isinstance(y_train, pd.DataFrame) else (len(y_train),)}"
+            y_shape = (
+                y_train.shape if isinstance(y_train, pd.DataFrame) else (len(y_train),)
+            )
+            logger.info(
+                "Loaded training data: X shape=%s, y shape=%s", X_train.shape, y_shape
             )
         else:
-            print()
+            logger.info("Loaded training data: X shape=%s", X_train.shape)
 
         # Fit model
         self.fit(X_train, y_train, verbose=kwargs.get("verbose", 1))
 
         # Generate synthetic data
         n_samples = len(X_train)
-        print(f"\nGenerating {n_samples} synthetic samples...")
+        logger.info("Generating %d synthetic samples...", n_samples)
         df_synth = self.sample(n_samples)
 
         # Split into X and y
@@ -625,9 +638,7 @@ class PATEGAN(Model):
                 alt_classes = [c for c in unique_train if c != y_synth[y_col].iloc[0]]
                 if alt_classes:
                     y_synth.loc[y_synth.index[0], y_col] = alt_classes[0]
-                    print(
-                        f"[PATEGAN] Forced presence of a second class: {alt_classes[0]}"
-                    )
+                    logger.info("Forced presence of a second class: %s", alt_classes[0])
 
             # Cast feature columns to integers where they round-trip cleanly;
             # leave the target column in its original dtype (may be non-numeric).
@@ -646,12 +657,12 @@ class PATEGAN(Model):
 
             x_synth_path = os.path.join(synthetic_dir, "x_synth.csv")
             x_synth.to_csv(x_synth_path, index=False)
-            print(f"Saved x_synth.csv to {x_synth_path}")
+            logger.info("Saved x_synth.csv to %s", x_synth_path)
 
             if y_synth is not None:
                 y_synth_path = os.path.join(synthetic_dir, "y_synth.csv")
                 y_synth.to_csv(y_synth_path, index=False)
-                print(f"Saved y_synth.csv to {y_synth_path}")
+                logger.info("Saved y_synth.csv to %s", y_synth_path)
 
             # Save metadata
             metadata_path = os.path.join(synthetic_dir, "metadata.json")
@@ -677,7 +688,7 @@ class PATEGAN(Model):
                 target_col_name=self._target_col_name,
                 target_label_encoder=self._y_label_encoder,
             )
-            print(f"Saved metadata.json to {metadata_path}")
+            logger.info("Saved metadata.json to %s", metadata_path)
 
         self._maybe_save_artifact_state(artifact_state_dir)
 

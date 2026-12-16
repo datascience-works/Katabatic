@@ -1,5 +1,6 @@
 import csv
 import json
+import logging
 import math
 import os
 
@@ -21,6 +22,8 @@ DEFAULT_WEIGHTS = {
     "consistency": 0.10,
     "stability": 0.05,
 }
+
+logger = logging.getLogger(__name__)
 
 
 class EvaluationReport:
@@ -105,7 +108,7 @@ class EvaluationReport:
         path = os.path.join(output_dir, f"{prefix}evaluation_report.json")
         with open(path, "w") as f:
             json.dump(payload, f, indent=2)
-        print(f"Full report saved to:    {path}")
+        logger.info("Full report saved to: %s", path)
 
     def _save_csv(self, output_dir: str, prefix: str):
         path = os.path.join(output_dir, f"{prefix}evaluation_summary.csv")
@@ -126,13 +129,13 @@ class EvaluationReport:
             writer.writerow([])
             writer.writerow(["composite_score", self.composite_score, "", ""])
 
-        print(f"Summary CSV saved to:    {path}")
+        logger.info("Summary CSV saved to: %s", path)
 
     def print_summary(self):
         bar_width = 30
-        print("\n" + "=" * 52)
-        print("  SYNTHETIC DATA EVALUATION REPORT")
-        print("=" * 52)
+        logger.info("=" * 52)
+        logger.info("  SYNTHETIC DATA EVALUATION REPORT")
+        logger.info("=" * 52)
 
         active_weights = {d: self.weights.get(d, 0.0) for d in self.dimension_scores}
         total_weight = sum(active_weights.values())
@@ -142,19 +145,21 @@ class EvaluationReport:
             norm_w = w / total_weight if total_weight else 0
             filled = int(score * bar_width)
             bar = "#" * filled + "-" * (bar_width - filled)
-            print(f"  {dim:<12} [{bar}] {score:.4f}  (weight {norm_w:.0%})")
+            logger.info(
+                "  %-12s [%s] %.4f  (weight %.0f%%)", dim, bar, score, norm_w * 100
+            )
         for dim in self.errors:
-            print(f"  {dim:<12} FAILED, excluded from the composite")
+            logger.info("  %-12s FAILED, excluded from the composite", dim)
 
-        print("-" * 52)
+        logger.info("-" * 52)
         filled = (
             0
             if math.isnan(self.composite_score)
             else int(self.composite_score * bar_width)
         )
         bar = "#" * filled + "-" * (bar_width - filled)
-        print(f"  {'COMPOSITE':<12} [{bar}] {self.composite_score:.4f}")
-        print("=" * 52)
+        logger.info("  %-12s [%s] %.4f", "COMPOSITE", bar, self.composite_score)
+        logger.info("=" * 52)
 
     def _serialisable(self, obj):
         """Recursively convert numpy types to plain Python for JSON."""
