@@ -141,7 +141,16 @@ synthetic_df = save_synthetic(
     paths,
     categorical_cols=config.categorical_cols,
 )
+education_codes = train_df[["education", "education-num"]].drop_duplicates()
+expected_code = synthetic_df["education"].map(
+    education_codes.set_index("education")["education-num"]
+)
+mismatch_count = synthetic_df["education-num"].ne(expected_code).sum()
 
+print(
+    f"Education code mismatches: {mismatch_count:,} / {len(synthetic_df):,} "
+    f"({mismatch_count / len(synthetic_df):.1%})"
+)
 evaluate(
     model,
     config,
